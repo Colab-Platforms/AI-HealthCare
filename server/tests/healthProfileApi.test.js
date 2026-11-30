@@ -106,6 +106,22 @@ test('GET completeness: lists missing fields, most important first; "none" count
     assert.ok(Array.isArray(after.body.sections) && after.body.sections.length === 7);
 });
 
+test('goals: PATCH /goals saves the goal and returns calculated targets; PATCH /targets is refused', async () => {
+    const { call, profile } = setup();
+    const saved = await call('updateSection', { params: { section: 'goals' }, body: { data: { weightDirection: 'gain', targetWeightKg: 84, fitnessFocus: ['muscle'], paceKgPerWeek: 0.15, stepsPerDay: 9000 } } });
+    assert.equal(saved.statusCode, 200);
+    assert.equal(saved.body.profile.goals.weightDirection, 'gain');
+    assert.equal(saved.body.profile.targets.goalType, 'muscle_gain');
+    assert.ok(saved.body.profile.targets.calories > 0);
+
+    const got = await call('getProfile');
+    assert.equal(got.body.profile.targets.calories, saved.body.profile.targets.calories);
+
+    const hacked = await call('updateSection', { params: { section: 'targets' }, body: { data: { calories: 9000 } } });
+    assert.equal(hacked.statusCode, 400);
+    assert.equal(profile().targets.calories, saved.body.profile.targets.calories);
+});
+
 test('GET profile and writes return a completeness block that moves after a save', async () => {
     const { call } = setup();
     const got = await call('getProfile');
@@ -372,4 +388,17 @@ test('admin delete: every deleteMany filter uses a field the model actually has'
         const schema = require(path.join(__dirname, '..', 'controllers', file)).schema;
         assert.ok(schema.path(m[1]), `${name} has no field "${m[1]}"`);
     }
+});
+
+test('PATCH /goals with an unsafe pace: 422 + consent fields; resend with acknowledgeUnsafe saves it', async () => {
+    const { call, profile } = setup();
+    const first = await call('updateSection', { params: { section: 'goals' }, body: { data: { weightDirection: 'lose', targetWeightKg: 60, paceKgPerWeek: 2 } } });
+    assert.equal(first.statusCode, 422);
+    assert.equal(first.body.requiresConsent, true);
+    assert.equal(first.body.code, 'PACE_CONSENT_REQUIRED');
+    assert.ok(first.body.warningMessage && 'weeksUsed' in first.body);
+
+    const ok = await call('updateSection', { params: { section: 'goals' }, body: { data: { weightDirection: 'lose', targetWeightKg: 60, paceKgPerWeek: 2 }, acknowledgeUnsafe: true } });
+    assert.equal(ok.statusCode, 200);
+    assert.equal(profile().goals.unsafePaceAcknowledged, true);
 });

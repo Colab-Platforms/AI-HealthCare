@@ -20,6 +20,7 @@ const metaSchema = new mongoose.Schema(provenance, { _id: false });
 // A list is "missing" (never asked), "none" (user said none) or "has_items".
 // Keeping none separate from missing stops the coach asking the same question again.
 const LIST_STATES = ['missing', 'none', 'has_items'];
+const FITNESS_FOCUS = ['muscle', 'endurance', 'flexibility', 'general'];
 const listOf = (itemSchema) => ({
     state: { type: String, enum: LIST_STATES, default: 'missing' },
     items: { type: [itemSchema], default: [] },
@@ -178,12 +179,56 @@ const healthProfileSchema = new mongoose.Schema({
         meta: metaSchema,
     },
 
+    // Everything the user WANTS, in one place (30 Nov). The only stored goal:
+    // weight, fitness, sleep and water targets are read from here. Flat keys
+    // so a PATCH of one target never resets the others.
     goals: {
-        primary: [String],
+        primary: [String],              // onboarding "What matters to you?" (Better Sleep, Manage Diabetes ...)
         other: String,
-        targetWeightKg: { type: Number, min: 0, max: 500 },
         timeline: String,
+        // weight goal
+        weightDirection: { type: String, enum: ['lose', 'gain', 'maintain'] },
+        targetWeightKg: { type: Number, min: 0, max: 500 },
+        targetDate: Date,
+        paceKgPerWeek: { type: Number, min: 0, max: 2 },
+        unsafePaceAcknowledged: Boolean, // user confirmed a pace above the safe cap
+        // fitness goal: what the training is for; "gain + muscle" = lean bulk, "maintain + muscle" = recomp
+        // Checked at array level: with `default: undefined` Mongoose skips per-item enum checks.
+        fitnessFocus: {
+            type: [String],
+            default: undefined,
+            validate: {
+                validator: (v) => !v || v.every((x) => FITNESS_FOCUS.includes(x)),
+                message: `fitnessFocus must be any of: ${FITNESS_FOCUS.join(', ')}`,
+            },
+        },
+        stepsPerDay: { type: Number, min: 1000, max: 50000 },
+        weeklyActiveMinutes: { type: Number, min: 0, max: 5000 },
+        weeklyWorkoutCalories: { type: Number, min: 0, max: 50000 },
+        weeklyDistanceKm: { type: Number, min: 0, max: 1000 },
+        // sleep + water
+        sleepHoursPerNight: { type: Number, min: 4, max: 12 },
+        waterMlPerDay: { type: Number, min: 500, max: 10000 },
+        // calories the user typed in themselves; unset = calculated
+        calorieTargetManual: { type: Number, min: 800, max: 6000 },
         meta: metaSchema,
+    },
+
+    // Calculated from basic + body + lifestyle + conditions + goals by
+    // ProfileWriteService (services/goalTargets.js) in the same write, so it is
+    // never out of step with them. Clients can read it, never write it.
+    targets: {
+        goalType: String,               // weight_loss / weight_gain / muscle_gain / maintain (what the formula used)
+        bmr: Number,
+        tdee: Number,
+        calories: Number,
+        protein: Number,
+        carbs: Number,
+        fats: Number,
+        fiber: Number,
+        weeklyRateKg: Number,           // pace actually used, after the safety cap
+        calorieSource: { type: String, enum: ['auto', 'manual'] },
+        computedAt: Date,
     },
 
     coachPreferences: {
@@ -201,5 +246,7 @@ const healthProfileSchema = new mongoose.Schema({
 healthProfileSchema.statics.SOURCES = SOURCES;
 healthProfileSchema.statics.LIST_SECTIONS = ['conditions', 'medications', 'allergies', 'surgeries', 'familyHistory', 'disabilities', 'intolerances', 'mentalHealth'];
 healthProfileSchema.statics.SCALAR_SECTIONS = ['basic', 'body', 'lifestyle', 'diet', 'fitness', 'goals', 'diabetes', 'coachPreferences'];
+// Written only by ProfileWriteService from the other sections; never by a client.
+healthProfileSchema.statics.DERIVED_SECTIONS = ['targets'];
 
 module.exports = mongoose.models.HealthProfile || mongoose.model('HealthProfile', healthProfileSchema);

@@ -38,6 +38,13 @@ function createProfileSideEffects({
             await User.updateOne({ _id: userId }, { $set: { 'healthMetrics.bmi': bmi } });
         }
 
+        // GOALS_IN_PROFILE=true: the goal is a copy of the profile, already made
+        // after the write committed (goalProjection). Recalculating it here would
+        // use the goal's own inputs and could disagree.
+        if (require('./goalProjection').goalsInProfile()) {
+            await Promise.all([cache.delete(`dashboard:${userId}`), cache.delete(`health_goal:${userId}`)]);
+            return;
+        }
         // Target weight is a profile fact (goals.targetWeightKg). Keep the goal
         // in step, or the next weight log would copy the old one back.
         let targetWeight;

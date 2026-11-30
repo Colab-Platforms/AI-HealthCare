@@ -809,7 +809,12 @@ exports.register = async (req, res) => {
         // The only stored goal + targets (services/healthGoalService). Uses the
         // pace the user picked (weeklyGoal) and their diabetes flag. Never
         // throws: a goal that can't be saved doesn't fail the registration.
-        await healthGoalService.syncGoal(user._id, { profile, input: nutritionGoal, create: true }); // the onboarding answers
+        if (require('../modules/health-profile/services/goalProjection').goalsInProfile()) {
+          // One writer: the onboarding goal goes to HealthProfile; HealthGoal is its copy.
+          await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(user._id, nutritionGoal);
+        } else {
+          await healthGoalService.syncGoal(user._id, { profile, input: nutritionGoal, create: true }); // the onboarding answers
+        }
 
         // First diet plan, generated in the background right after signup —
         // same trigger used when a diet-type change makes an existing plan
@@ -1687,13 +1692,18 @@ exports.updateProfile = async (req, res) => {
       // Onboarding's goal input (goal, targetWeight, weeklyGoal) creates or updates it;
       // a plain profile edit (weight, height, age, activity, diabetes) recalculates it.
       const goalInput = req.body.nutritionGoal && typeof req.body.nutritionGoal === 'object' ? req.body.nutritionGoal : null;
-      if (goalInput && profileSync.positiveNumber(goalInput.targetWeight)) {
+      const goalsInProfile = require('../modules/health-profile/services/goalProjection').goalsInProfile();
+      if (goalsInProfile) {
+        // One writer: the goal input goes to HealthProfile; the profile edit above
+        // was already copied to HealthGoal after its commit.
+        if (goalInput) await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(updatedUser._id, goalInput);
+      } else if (goalInput && profileSync.positiveNumber(goalInput.targetWeight)) {
         // Target weight is a HealthProfile fact (goals.targetWeightKg).
         await profileSync.writeWithUser(updatedUser._id, { goals: { targetWeightKg: profileSync.positiveNumber(goalInput.targetWeight) } }, {}, { source: 'manual' })
           .catch((e) => console.error(`[Profile] target weight not synced for user ${updatedUser._id}: ${e.message}`));
       }
       let nutritionGoal = null;
-      if (req.body.profile || goalInput) {
+      if (!goalsInProfile && (req.body.profile || goalInput)) {
         const goal = await healthGoalService.syncGoal(updatedUser._id, {
           // no profile passed: read back through the User hook = HealthProfile (the saved document lost its health keys)
           input: goalInput,
@@ -1809,6 +1819,13 @@ exports.changePassword = async (req, res) => {
     require('../services/emailService').sendPasswordChangedAlert(user.email, user.name).catch((e) => {
       console.error('Failed to send password-changed alert email:', e.message);
     });
+    // Same alert as a push, so it reaches the phone straight away. Never blocks
+    // the response; a user with no active token simply gets the email only.
+    require('../services/fcmService').sendToUser(user._id, {
+      title: 'Your password was changed',
+      body: 'Not you? Secure your account now.',
+      data: { type: 'password_changed' },
+    }).catch((e) => console.error('Failed to send password-changed push:', e.message));
 
     res.json({ message: 'Password changed successfully. Please log in again on your other devices.' });
   } catch (error) {

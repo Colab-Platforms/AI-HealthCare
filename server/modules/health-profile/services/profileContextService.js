@@ -4,6 +4,7 @@ const { mongoRepo, VersionConflictError } = require('./profileRepo');
 const { fromLegacyUser } = require('./profileMapper');
 const { computeCompleteness } = require('./completeness');
 const { buildSafetyConstraints, foodRulesText, exerciseRulesText } = require('./safetyConstraints');
+const { ageFrom } = require('./profileFacts');
 
 // The read side of the health profile.
 //
@@ -20,7 +21,8 @@ const CONTEXT_TTL_SECONDS = 15 * 60;
 const contextKey = (userId) => `profile:ctx:${userId}:v3`; // v3 (26 Nov): diabetes / diet / fitness details + safety rules
 
 const { SCALAR_SECTIONS, LIST_SECTIONS } = HealthProfile;
-const SECTIONS = [...SCALAR_SECTIONS, ...LIST_SECTIONS];
+// targets: calculated by ProfileWriteService (goalTargets), read-only for clients.
+const SECTIONS = [...SCALAR_SECTIONS, ...LIST_SECTIONS, ...HealthProfile.DERIVED_SECTIONS];
 
 // Only the health sections + version; never internal fields (user ref, __v).
 function toView(doc) {
@@ -28,20 +30,6 @@ function toView(doc) {
     for (const s of SECTIONS) if (doc[s] !== undefined) profile[s] = doc[s];
     for (const s of LIST_SECTIONS) profile[s] ||= { state: 'missing', items: [] };
     return { profile, version: doc.version || 0, updatedAt: doc.updatedAt || null };
-}
-
-function ageFrom(basic, now) {
-    if (basic?.dateOfBirth) {
-        const dob = new Date(basic.dateOfBirth);
-        if (!Number.isNaN(dob.getTime())) {
-            let age = now.getUTCFullYear() - dob.getUTCFullYear();
-            const beforeBirthday = now.getUTCMonth() < dob.getUTCMonth()
-                || (now.getUTCMonth() === dob.getUTCMonth() && now.getUTCDate() < dob.getUTCDate());
-            if (beforeBirthday) age -= 1;
-            if (age >= 0 && age <= 120) return age;
-        }
-    }
-    return basic?.age ?? null;
 }
 
 const stripMeta = (section) => {

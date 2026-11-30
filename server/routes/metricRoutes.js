@@ -88,6 +88,11 @@ router.post('/', protect, async (req, res) => {
             }
         }
 
+        // "Glucose spike" push for a high after-meal reading — fire-and-forget.
+        if (type === 'blood_sugar') {
+            require('../services/lifecycleNotificationService').notifyGlucoseReading(savedMetric);
+        }
+
         // Clear dashboard cache to show latest values
         await cache.delete(`dashboard:${req.user._id}`);
 

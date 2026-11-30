@@ -16,7 +16,7 @@ const { getStepGoal } = require('../utils/stepGoal');
 const cloudinary = require('../services/cloudinary');
 const emailService = require('../services/emailService');
 const queueService = require('../services/queueService');
-const { sendToUser } = require('../services/fcmService');
+
 const HealthMetric = require('../models/HealthMetric');
 const PersonalizedDietPlan = require('../models/PersonalizedDietPlan');
 const { logActivity } = require('../utils/activityLogger');
@@ -248,12 +248,9 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     try { await emailService.sendReportAnalysisComplete(userDoc.email, userDoc.name, reportId); }
     catch (e) { console.warn('Email failed:', e.message); }
 
-    // FCM Push Notification
-    sendToUser(userId, {
-      title: 'Report Analysis Complete',
-      body: 'Your health report has been analyzed. Tap to view your results.',
-      data: { type: 'report_ready', actionUrl: `/reports/${reportId}` }
-    }).catch(e => console.warn('FCM report notification failed:', e.message));
+    // FCM Push Notification — "{marker} needs attention" if anything is out of
+    // range, otherwise "Your report is decoded". Never throws.
+    require('../services/lifecycleNotificationService').notifyReportReady(userId, updatedReport);
 
     // 🚀 Auto-trigger diet plan generation after successful report analysis
     try {

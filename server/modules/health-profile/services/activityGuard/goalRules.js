@@ -26,6 +26,7 @@ function goalFacts(hp, goal) {
 
 const bmi = (kg, cm) => (kg > 0 && cm > 0 ? kg / ((cm / 100) ** 2) : null);
 
+// weeklyRateKg is signed (HealthGoal: negative = losing): compare its size.
 const RULES = [
     { code: 'goal_eating_disorder', level: 'important',
         when: (g, f) => LOSS.has(g.goalType) && f.eatingDisorder,
@@ -52,10 +53,10 @@ const RULES = [
             hinglish: `${f.hypo} ke saath kam khaane se sugar gir sakti hai, aur weight kam hone pe dose badalni pad sakti hai. Doctor ko is goal ke baare mein bataiye aur sugar zyada baar check kijiye.`,
         }) },
     { code: 'goal_fast_with_condition', level: 'caution',
-        when: (g, f) => LOSS.has(g.goalType) && Number(g.weeklyRateKg) >= 0.75 && ['diabetes', 'heart', 'kidney'].find((k) => f.conditions.has(k)),
+        when: (g, f) => LOSS.has(g.goalType) && Math.abs(Number(g.weeklyRateKg)) >= 0.75 && ['diabetes', 'heart', 'kidney'].find((k) => f.conditions.has(k)),
         text: (g, f, k) => ({
-            english: `With ${{ diabetes: 'diabetes', heart: 'a heart condition', kidney: 'a kidney condition' }[k]}, about ${g.weeklyRateKg} kg a week is fast. 0.25-0.5 kg a week is safer and easier to keep.`,
-            hinglish: `${{ diabetes: 'Diabetes', heart: 'Heart condition', kidney: 'Kidney condition' }[k]} ke saath ${g.weeklyRateKg} kg har hafte tez hai. 0.25-0.5 kg har hafta zyada safe aur tikau hai.`,
+            english: `With ${{ diabetes: 'diabetes', heart: 'a heart condition', kidney: 'a kidney condition' }[k]}, about ${Math.abs(g.weeklyRateKg)} kg a week is fast. 0.25-0.5 kg a week is safer and easier to keep.`,
+            hinglish: `${{ diabetes: 'Diabetes', heart: 'Heart condition', kidney: 'Kidney condition' }[k]} ke saath ${Math.abs(g.weeklyRateKg)} kg har hafte tez hai. 0.25-0.5 kg har hafta zyada safe aur tikau hai.`,
         }) },
     { code: 'goal_older_loss', level: 'caution',
         when: (g, f) => LOSS.has(g.goalType) && f.age >= 65,

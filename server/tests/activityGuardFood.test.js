@@ -156,6 +156,11 @@ test('goal: underweight target, eating disorder (important first), hypo meds', (
 test('goal: fast loss with diabetes; teen; 65+; kidney + muscle gain; very low calories', () => {
     const dia = { conditions: items('name', 'Type 2 diabetes') };
     assert.ok(codes(G.checkGoal({ goalType: 'weight_loss', targetWeight: 70, height: 170, weeklyRateKg: 1 }, dia)).includes('goal_fast_with_condition'));
+    // HealthGoal stores a loss pace as NEGATIVE (staging 30 Nov: -0.8 was never flagged)
+    const fast = G.checkGoal({ goalType: 'weight_loss', targetWeight: 70, height: 170, weeklyRateKg: -0.8 }, dia).find((a) => a.code === 'goal_fast_with_condition');
+    assert.ok(fast, 'negative loss pace flagged');
+    assert.match(fast.text.english, /about 0.8 kg a week/);
+    assert.ok(!codes(G.checkGoal({ goalType: 'weight_loss', targetWeight: 70, height: 170, weeklyRateKg: -0.5 }, dia)).includes('goal_fast_with_condition'));
     assert.ok(codes(G.checkGoal({ goalType: 'weight_loss', targetWeight: 55, height: 165, age: 15 }, {})).includes('goal_teen_loss'));
     assert.ok(codes(G.checkGoal({ goalType: 'weight_loss', targetWeight: 65, height: 165, age: 70 }, {})).includes('goal_older_loss'));
     assert.ok(codes(G.checkGoal({ goalType: 'muscle_gain', targetWeight: 75, height: 175 }, { conditions: items('name', 'CKD stage 2') })).includes('goal_kidney_protein'));

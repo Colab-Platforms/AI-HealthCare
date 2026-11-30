@@ -882,21 +882,29 @@ exports.deleteFoodLog = async (req, res) => {
 // real save-path uses (calculateBMR/TDEE/CalorieTarget/Macros/Progress, and
 // the static checkRequestedRate helper) are reused verbatim — no formula is
 // re-implemented here, so this can never silently drift from the real thing.
-// Names the timeframe the pace was measured over. A goal sent without a
-// readable targetWeeks/targetDate is measured over a 12-week default, and
-// saying so is what makes that visible instead of a puzzling cap.
-const paceWarning = (rateCheck) => {
-  const over = rateCheck.timeframeReceived
-    ? `over ${rateCheck.weeksUsed} weeks`
-    : `over ${rateCheck.weeksUsed} weeks, assumed because no timeframe was received`;
-  return `Your requested pace (${Math.abs(rateCheck.requestedWeeklyRate)} kg/week ${over}) exceeds the safe maximum (${rateCheck.maxRate} kg/week) for this goal. We'll use the safe pace instead — resubmit with acknowledgeUnsafe: true to confirm and proceed.`;
-};
+// Pace consent message (names the timeframe the pace was measured over, incl.
+// the 12-week default) + fields: shared with the health profile goal write.
+const { paceWarning, paceDetails } = require('../modules/health-profile/services/goalTargets');
+const { goalsInProfile } = require('../modules/health-profile/services/goalProjection');
 
-// Consent-flow fields every goal response shares.
-const paceDetails = (rateCheck) => ({
-  weeksUsed: rateCheck.weeksUsed ?? null,
-  timeframeReceived: rateCheck.timeframeReceived ?? null,
-});
+// GOALS_IN_PROFILE=true: the goal form writes HealthProfile only (one writer);
+// the HealthGoal returned is its copy. Same request / response / 422 as before.
+async function saveGoalViaProfile(req, res, message) {
+  const goalAdapter = require('../modules/health-profile/services/goalAdapter');
+  try {
+    await goalAdapter.saveGoalForm(req.user._id, req.body || {});
+  } catch (err) {
+    if (err.status === 422) return res.status(422).json({ success: false, ...err.details });
+    if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
+    throw err;
+  }
+  const healthGoal = await goalAdapter.activeHealthGoal(req.user._id);
+  if (!healthGoal) {
+    return res.status(400).json({ success: false, message: 'Please make sure weight, height, age and gender are filled in correctly before saving your goal.' });
+  }
+  const goalGuard = await require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkGoal(req.user, healthGoal);
+  return res.json({ success: true, healthGoal, profileAlerts: goalGuard.alerts, coach: goalGuard.coach, message });
+}
 
 exports.previewGoal = async (req, res) => {
   try {
@@ -954,6 +962,7 @@ exports.previewGoal = async (req, res) => {
 // Set health goal
 exports.setHealthGoal = async (req, res) => {
   try {
+    if (goalsInProfile()) return await saveGoalViaProfile(req, res, 'Health goal set successfully');
     // Explicitly cast to numbers to prevent NaN crashes
     const sanitizedData = {
       ...req.body,
@@ -1059,9 +1068,17 @@ exports.setHealthGoal = async (req, res) => {
 exports.getHealthGoal = async (req, res) => {
   try {
     // HealthGoal is the only stored goal (User.nutritionGoal was removed 26 Nov).
-    const healthGoal = await withTimeout(
+    const stored = await withTimeout(
       HealthGoal.findOne({ userId: req.user._id, isActive: true }).sort({ createdAt: -1 })
     );
+    // GOALS_IN_PROFILE=true: the goal's values and numbers from HealthProfile;
+    // the stored goal only lends its weight history.
+    let healthGoal = stored;
+    const reader = require('../modules/health-profile/services/goalReader');
+    if (reader.goalsInProfile()) {
+      const fromProfile = reader.goalDocFromProfile(await reader.loadGoalProfile(req.user._id).catch(() => null), stored);
+      if (fromProfile) healthGoal = fromProfile;
+    }
 
     if (healthGoal) {
       const { getExerciseGuidance } = require('../services/exerciseGuidanceService');
@@ -1114,6 +1131,7 @@ exports.getHealthGoal = async (req, res) => {
 // Update health goal (alias for setHealthGoal for PUT requests)
 exports.updateHealthGoal = async (req, res) => {
   try {
+    if (goalsInProfile()) return await saveGoalViaProfile(req, res, 'Health goal updated successfully');
     const goalData = {
       ...req.body,
       userId: req.user._id,
@@ -1245,6 +1263,13 @@ exports.setCalorieOverride = async (req, res) => {
       });
     }
 
+    if (goalsInProfile()) {
+      // One writer: the typed calories go to HealthProfile; the goal is its copy.
+      const goalAdapter = require('../modules/health-profile/services/goalAdapter');
+      await goalAdapter.setManualCalories(req.user._id, value);
+      return res.json({ success: true, healthGoal: await goalAdapter.activeHealthGoal(req.user._id), message: 'Calorie goal updated' });
+    }
+
     healthGoal.calorieSource = 'manual';
     healthGoal.manualCalorieTarget = value;
     healthGoal.unsafeOverrideAcknowledged = belowFloor || exceedsRateCap;
@@ -1364,6 +1389,12 @@ exports.setLifestyleGoals = async (req, res) => {
 
     if (Object.keys(update).length === 0) {
       return res.status(400).json({ success: false, message: 'Provide at least one of stepGoal, sleepGoalHours, waterGoalMl' });
+    }
+
+    if (goalsInProfile()) {
+      // One writer: daily goals live in HealthProfile.goals; User keeps a copy for its readers.
+      await require('../modules/health-profile/services/goalAdapter').setDailyGoals(req.user._id, { stepGoal, sleepGoalHours, waterGoalMl });
+      return res.json({ success: true, ...update });
     }
 
     await User.findByIdAndUpdate(req.user._id, { $set: update });

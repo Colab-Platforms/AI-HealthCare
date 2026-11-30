@@ -420,20 +420,20 @@ class NotificationService {
 // insertMany, instead of interleaving a read and a write per user.
 // ---------------------------------------------------------------------------
 
-const MEAL_NAMES = { breakfast: 'Breakfast', lunch: 'Lunch', snack: 'Snack', dinner: 'Dinner' };
-const MEAL_MESSAGES = {
-    breakfast: 'Start your day right! Log your breakfast.',
-    lunch: 'Time for lunch! Don\'t forget to log it.',
-    snack: 'Healthy snack time! Log it now.',
-    dinner: 'Evening meal time! Log your dinner.'
+// Copy from the content team's notification set (Nov 2026).
+const MEAL_REMINDERS = {
+    breakfast: { title: 'Morning fuel', message: 'Your first meal sets your glucose for the day. Snap it in a second.' },
+    lunch: { title: 'Midday check-in', message: 'Lunch shapes your afternoon energy. Log it while it\'s fresh.' },
+    snack: { title: 'Quick bite?', message: 'Small meals count too. Add it to your day.' },
+    dinner: { title: 'Last meal of the day', message: 'Dinner affects how well you sleep tonight. Log it now.' }
 };
 
 const HEALTH_INSIGHTS = [
-    { title: 'Hydration Tip', message: 'Remember to drink enough water throughout the day. Aim for 8-10 glasses daily!' },
-    { title: 'Movement Reminder', message: 'Try to take a short walk today. Even 10 minutes of movement can boost your mood!' },
-    { title: 'Stress Management', message: 'Take a few minutes to practice deep breathing or meditation to reduce stress.' },
-    { title: 'Nutrition Tip', message: 'Include more colorful vegetables in your meals for better nutrition!' },
-    { title: 'Sleep Quality', message: 'Maintain a consistent sleep schedule for better health and energy levels.' }
+    { title: 'Drink up', message: 'Even mild dehydration dulls focus. Aim for 8 to 10 glasses today.' },
+    { title: 'Move for 5', message: 'A short walk after meals helps steady your glucose.' },
+    { title: 'Breathe', message: 'Two minutes of slow breathing lowers stress faster than you think.' },
+    { title: 'Eat the rainbow', message: 'More colour on your plate means more nutrients in your body.' },
+    { title: 'Wind down early', message: 'Screens off 30 minutes before bed means deeper sleep.' }
 ];
 
 const push = (title, message, type, actionUrl) => ({
@@ -443,8 +443,7 @@ const push = (title, message, type, actionUrl) => ({
 });
 
 function buildMealReminder(userId, mealType, expiresAt) {
-    const title = `${MEAL_NAMES[mealType]} Reminder`;
-    const message = MEAL_MESSAGES[mealType];
+    const { title, message } = MEAL_REMINDERS[mealType];
     return [{
         userId,
         type: 'food_reminder',
@@ -459,8 +458,8 @@ function buildMealReminder(userId, mealType, expiresAt) {
 }
 
 function buildSleepReminder(userId, targetSleepHours, expiresAt) {
-    const title = 'Sleep Tracking Reminder';
-    const message = `Time to wind down! Aim for ${targetSleepHours} hours of sleep. Don't forget to log your sleep hours.`;
+    const title = 'Time to recover';
+    const message = `Aim for ${targetSleepHours} hours tonight. Tomorrow's energy starts now.`;
     return [{
         userId,
         type: 'sleep_reminder',
@@ -481,15 +480,19 @@ function buildMacroUpdate(userId, summary, expiresAt) {
     const carbsPct = pct(summary.totalCarbs, summary.carbsGoal);
     const fatsPct = pct(summary.totalFats, summary.fatsGoal);
 
+    // The content set has three cases; everything under 80% (including the
+    // 50-79% band that used to have its own "Keep it up" line) is "under".
+    let title;
     let statusMsg;
     if (calPct >= 80 && calPct <= 110) {
-        statusMsg = 'You\'re on track with your calorie goal!';
-    } else if (calPct < 50) {
-        statusMsg = `You've only consumed ${calPct}% of your daily calories. Try to eat more balanced meals.`;
+        title = 'Right on target';
+        statusMsg = `You're at ${calPct}% of your calorie goal. Keep the rhythm.`;
     } else if (calPct > 110) {
-        statusMsg = `You've exceeded your calorie goal by ${calPct - 100}%. Consider lighter options for remaining meals.`;
+        title = `Over by ${calPct - 100}%`;
+        statusMsg = 'Today ran heavy. Tomorrow resets the balance.';
     } else {
-        statusMsg = `You've consumed ${calPct}% of your daily calories. Keep it up!`;
+        title = 'Room to fuel';
+        statusMsg = `You've had ${calPct}% of your calories today. Your body needs more.`;
     }
 
     const message = `${statusMsg}\nProtein: ${summary.totalProtein}g/${summary.proteinGoal || '?'}g (${protPct}%) | Carbs: ${summary.totalCarbs}g/${summary.carbsGoal || '?'}g (${carbsPct}%) | Fats: ${summary.totalFats}g/${summary.fatsGoal || '?'}g (${fatsPct}%)`;
@@ -497,7 +500,7 @@ function buildMacroUpdate(userId, summary, expiresAt) {
     return [{
         userId,
         type: 'macro_update',
-        title: 'Daily Macro Check',
+        title,
         message,
         icon: '',
         priority: calPct < 50 || calPct > 120 ? 'high' : 'low',
@@ -509,7 +512,7 @@ function buildMacroUpdate(userId, summary, expiresAt) {
             fats: { consumed: summary.totalFats, goal: summary.fatsGoal, pct: fatsPct }
         },
         expiresAt
-    }, push('Daily Macro Check', statusMsg, 'macro_update', '/nutrition')];
+    }, push(title, statusMsg, 'macro_update', '/nutrition')];
 }
 
 function buildDietAdherence(userId, plan, todaysLogs, expiresAt) {
@@ -533,29 +536,33 @@ function buildDietAdherence(userId, plan, todaysLogs, expiresAt) {
         recommendedFoods.some((rec) => food.includes(rec) || rec.includes(food))
     ).length;
 
+    let title;
     let message;
     let priority = 'low';
     if (mealsLogged === 0) {
-        message = 'You haven\'t logged any meals today. Your personalized diet plan is waiting for you!';
+        title = 'Your day is blank';
+        message = 'No meals logged yet. One photo is all it takes.';
         priority = 'medium';
     } else if (matchCount > 0) {
-        message = `Great job! ${matchCount} of your logged foods match your recommended diet plan. Keep following your personalized nutrition!`;
+        title = 'Strong day';
+        message = `${matchCount} of your logged foods match your plan.`;
     } else {
-        message = `You've logged ${mealsLogged} meal(s) today. Try to include more foods from your personalized diet plan for optimal results.`;
+        title = `${mealsLogged} ${mealsLogged === 1 ? 'meal' : 'meals'} in`;
+        message = 'Add more of your plan to close the gap.';
         priority = 'medium';
     }
 
     return [{
         userId,
         type: 'diet_adherence',
-        title: 'Diet Plan Adherence',
+        title,
         message,
         icon: '',
         priority,
         actionUrl: '/diet-plan',
         metadata: { mealsLogged, matchCount, totalRecommended: recommendedFoods.length },
         expiresAt
-    }, push('Diet Plan Adherence', message, 'diet_adherence', '/diet-plan')];
+    }, push(title, message, 'diet_adherence', '/diet-plan')];
 }
 
 function buildHealthInsight(userId, expiresAt) {

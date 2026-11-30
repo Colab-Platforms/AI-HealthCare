@@ -143,8 +143,9 @@ class GamificationService {
     if (!Array.isArray(user.gamification.badges)) user.gamification.badges = [];
 
     let modified = false;
+    const newlyAwarded = [];
     const has = (id) => user.gamification.badges.some(b => b.badgeId === id);
-    const award = (badge) => { pushBadge(user, badge); modified = true; };
+    const award = (badge) => { pushBadge(user, badge); modified = true; newlyAwarded.push(badge.id); };
 
     // ── Report badges ──────────────────────────────────────────────────────
     const reportCount = await HealthReport.countDocuments({ user: userId, status: 'completed' });
@@ -243,6 +244,12 @@ class GamificationService {
     if (totalPoints >= 1000 && !has(BADGES.HEALTH_LEGEND.id)) award(BADGES.HEALTH_LEGEND);
 
     if (modified) await user.save();
+
+    // Streak milestone pushes. sendOnce dedupes, so two concurrent badge checks
+    // that both award the same badge still push only once.
+    const lifecycle = require('./lifecycleNotificationService');
+    if (newlyAwarded.includes(BADGES.WEEK_STREAK.id)) await lifecycle.notifyStreakMilestone(userId, 7);
+    if (newlyAwarded.includes(BADGES.MONTH_STREAK.id)) await lifecycle.notifyStreakMilestone(userId, 30);
   }
 
   async getProfile(userId) {

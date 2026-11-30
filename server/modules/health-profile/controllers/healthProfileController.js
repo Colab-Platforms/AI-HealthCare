@@ -90,8 +90,9 @@ function createHealthProfileController({
         try {
             await fn(req, res);
         } catch (err) {
-            if ([400, 404, 409].includes(err.status)) {
-                return res.status(err.status).json({ success: false, code: err.code, message: err.message });
+            if ([400, 404, 409, 422].includes(err.status)) {
+                // 422 = weight pace consent: same fields as /api/nutrition/goals (requiresConsent, warningMessage ...).
+                return res.status(err.status).json({ success: false, code: err.code, message: err.message, ...(err.details || {}) });
             }
             logger.error(`[HealthProfile] ${req.method} ${req.originalUrl} failed for user ${req.user?._id}:`, err);
             return res.status(500).json({ success: false, message: 'Could not update your health profile. Please try again.' });
@@ -106,7 +107,7 @@ function createHealthProfileController({
         return res.json({ success: true, changed: Boolean(result.changed), ...extra, ...view, completeness: completenessSummary(view.profile) });
     }
 
-    const opts = (req) => ({ source: 'manual', expectedVersion: parseVersion(req.body) });
+    const opts = (req) => ({ source: 'manual', expectedVersion: parseVersion(req.body), acknowledgeUnsafe: req.body?.acknowledgeUnsafe === true });
 
     return {
         getProfile: handle(async (req, res) => {

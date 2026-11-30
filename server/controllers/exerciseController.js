@@ -665,6 +665,18 @@ exports.upsertFitnessGoal = async (req, res) => {
   try {
     const { weeklyMinutesTarget, weeklyCaloriesTarget, weeklyDistanceKmTarget } = req.body;
 
+    if (require('../modules/health-profile/services/goalProjection').goalsInProfile()) {
+      // One writer: weekly fitness goals live in HealthProfile.goals; FitnessGoal is its copy.
+      try {
+        await require('../modules/health-profile/services/goalAdapter').setWeeklyFitness(req.user._id, { weeklyMinutesTarget, weeklyCaloriesTarget, weeklyDistanceKmTarget });
+      } catch (err) {
+        if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
+        throw err;
+      }
+      const copy = await FitnessGoal.findOne({ userId: req.user._id, isActive: true }).lean();
+      return res.json({ success: true, goal: copy, message: 'Fitness goal saved' });
+    }
+
     const goal = await FitnessGoal.findOneAndUpdate(
       { userId: req.user._id, isActive: true },
       {

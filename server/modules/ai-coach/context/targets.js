@@ -30,9 +30,21 @@ async function defaultLoad(userId, now) {
         NutritionSummary.findOne({ userId, date: { $gte: start, $lt: end } })
             .select('totalCalories totalProtein totalCarbs totalFats waterIntake').lean(),
     ]);
+    // GOALS_IN_PROFILE=true: the goal and the daily goals come from HealthProfile
+    // (the only place they are written), not from their copies.
+    // No calories in the profile yet (no goal / body facts missing): the old
+    // fallback below, with the daily goals still from the profile.
+    const reader = require('../../health-profile/services/goalReader');
+    let userView = user;
+    if (reader.goalsInProfile()) {
+        const hp = await reader.loadGoalProfile(userId);
+        if (hp) userView = reader.withGoalSettings(user, hp);
+        const fromProfile = reader.goalFromProfile(hp);
+        if (fromProfile) return { user: userView, healthGoal: fromProfile, dietPlan, today, legacy: null };
+    }
     // Not migrated yet (no HealthGoal): the old stored targets, read-only.
     const legacy = healthGoal ? null : await require('../../../services/healthGoalService').legacyNutritionGoal(userId).catch(() => null);
-    return { user, healthGoal, dietPlan, today, legacy };
+    return { user: userView, healthGoal, dietPlan, today, legacy };
 }
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);

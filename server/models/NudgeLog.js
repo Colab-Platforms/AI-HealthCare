@@ -3,7 +3,12 @@ const mongoose = require('mongoose');
 const nudgeLogSchema = new mongoose.Schema({
   userId:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   reportId:  { type: mongoose.Schema.Types.ObjectId, ref: 'HealthReport', index: true },
-  type:      { type: String, enum: ['followup_3d', 'score_drop', 'inactivity_7d'], required: true },
+  type:      { type: String, enum: [
+    'followup_3d', 'score_drop', 'inactivity_7d',
+    // services/lifecycleNotificationService.js
+    'glucose_spike', 'glucose_steady', 'glucose_missing', 'retest', 'score_up',
+    'streak_7', 'streak_30', 'onboarding_d1', 'onboarding_d2', 'onboarding_d3', 'takeplus_welcome',
+  ], required: true },
   title:     String,
   body:      String,
   // What this nudge is "for": the reportId for report-based nudges, an ISO week

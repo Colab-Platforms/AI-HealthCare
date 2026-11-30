@@ -632,8 +632,8 @@ async function processDietInternal(userId, dietPlanId, userData, promptEx) {
     // Notifications & Email
     await notificationService.createNotification(userId, {
       type: 'diet_ready',
-      title: 'Diet Plan Ready!',
-      message: 'Your personalized diet plan has been generated.',
+      title: 'Your plan is ready',
+      message: 'Built around your biology. Tap to see it.',
       icon: '',
       priority: 'high',
       actionUrl: '/diet-plan'

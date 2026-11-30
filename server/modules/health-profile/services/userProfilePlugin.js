@@ -5,8 +5,9 @@
 // a find) gets their health keys (age, gender, height, weight, allergies,
 // conditions, medicines, lifestyle habits, diet, goals, diabetes, location,
 // food likes / avoids ...) filled from HealthProfile, in the same shape as
-// before (profileReadService.applyView). App settings (water / step / sleep
-// goals, avatar, ...) stay as stored. One HealthProfile query per User query
+// before (profileReadService.applyView). App settings (avatar, glass size, ...)
+// stay as stored; the step / sleep / water goals too, unless
+// GOALS_IN_PROFILE=true, which fills them from HealthProfile.goals (30 Nov). One HealthProfile query per User query
 // (batched for `find`, cached 10 s in-process).
 //
 // WRITE (HEALTH_PROFILE_ONLY=true): those keys are never written to User

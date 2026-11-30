@@ -68,6 +68,18 @@ async function legacyNutritionGoal(userId) {
 const NO_GOAL = Object.freeze({ goal: 'general_health', autoCalculated: true });
 
 async function getNutritionGoal(userId) {
+    // GOALS_IN_PROFILE=true: built from HealthProfile targets (the only place the
+    // goal is written). No targets yet -> the goal copy / old fallbacks below.
+    const reader = require('../modules/health-profile/services/goalReader');
+    if (reader.goalsInProfile()) {
+        try {
+            const hp = await reader.loadGoalProfile(userId);
+            const fromProfile = reader.goalFromProfile(hp);
+            if (fromProfile) return HealthGoal.toNutritionGoal({ ...fromProfile, updatedAt: hp.targets.computedAt });
+        } catch (err) {
+            console.warn(`[HealthGoal] profile goal read failed for user ${userId}, using the goal copy: ${err.message}`);
+        }
+    }
     const goal = await getActiveGoal(userId);
     if (goal) return HealthGoal.toNutritionGoal(goal);
     return (await legacyNutritionGoal(userId)) || { ...NO_GOAL };

@@ -42,7 +42,7 @@ const FIELDS = [
     { field: 'body.weightKg', priority: 'critical', section: 'body', label: L('Weight', 'Weight'), answered: (p) => has(p.body?.weightKg) },
     // important: changes the advice noticeably
     { field: 'diet.preference', priority: 'important', section: 'diet', label: L('Diet type (veg / non-veg ...)', 'Diet type (veg / non-veg ...)'), answered: (p) => has(p.diet?.preference) },
-    { field: 'goals.primary', priority: 'important', section: 'goals', label: L('Your health goal', 'Aapka health goal'), answered: (p) => has(p.goals?.primary) || has(p.goals?.other) },
+    { field: 'goals.primary', priority: 'important', section: 'goals', label: L('Your health goal', 'Aapka health goal'), answered: (p) => has(p.goals?.primary) || has(p.goals?.other) || has(p.goals?.weightDirection) },
     { field: 'lifestyle.activityLevel', priority: 'important', section: 'lifestyle', label: L('How active you are', 'Aap kitne active hain'), answered: (p) => has(p.lifestyle?.activityLevel) },
     { field: 'lifestyle.smoking', priority: 'important', section: 'lifestyle', label: L('Smoking', 'Smoking'), answered: (p) => has(p.lifestyle?.smoking) },
     { field: 'lifestyle.alcohol', priority: 'important', section: 'lifestyle', label: L('Alcohol', 'Alcohol'), answered: (p) => has(p.lifestyle?.alcohol) },

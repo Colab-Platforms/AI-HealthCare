@@ -76,9 +76,24 @@ function applyView(target, healthProfile, only = null) {
             setPath(roots[root], path.slice(root.length + 1), set ? value : undefined);
         }
     }
+    // GOALS_IN_PROFILE=true: the daily goals every screen reads from
+    // profile.lifestyle (steps, sleep, water) come from HealthProfile.goals, the
+    // only place they are written. Not set there = removed, so the readers use
+    // their age-based defaults (utils/stepGoal, utils/sleepGoal, water 2000).
+    if (roots.profile && process.env.GOALS_IN_PROFILE === 'true') {
+        const g = healthProfile.goals || {};
+        for (const [key, value] of DAILY_GOALS.map(([k, from]) => [k, g[from]])) {
+            if (!selected(`profile.lifestyle.${key}`, only)) continue;
+            const set = value !== undefined && value !== null && value !== '';
+            setPath(roots.profile, `lifestyle.${key}`, set ? value : undefined);
+        }
+    }
     Object.assign(target, roots);
     return target;
 }
+
+// profile.lifestyle key <- HealthProfile.goals key
+const DAILY_GOALS = [['stepGoal', 'stepsPerDay'], ['sleepGoalHours', 'sleepHoursPerNight'], ['waterGoalMl', 'waterMlPerDay']];
 
 // The legacy-shaped profile: stored app settings + health facts from HealthProfile.
 // `only`: the profile sub-paths a query selected ('age', 'lifestyle'); other health keys are not added.

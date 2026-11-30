@@ -641,6 +641,15 @@ if (!process.env.VERCEL) {
     await runNudgeCron();
   }, { timezone: "Asia/Kolkata" });
 
+  // Content-team notification set (services/lifecycleNotificationService.js).
+  // Each send is claim-first in NudgeLog, so a restart or a second instance
+  // running the same cron can't double-push.
+  const lifecycle = require("./services/lifecycleNotificationService");
+  cron.schedule("0 10 * * *", () => lifecycle.runOnboardingCron(), { timezone: "Asia/Kolkata" });
+  cron.schedule("5 18 * * *", () => lifecycle.runReportFollowupCron(), { timezone: "Asia/Kolkata" });
+  cron.schedule("0 20 * * *", () => lifecycle.runGlucoseMissingCron(), { timezone: "Asia/Kolkata" });
+  cron.schedule("0 21 * * *", () => lifecycle.runGlucoseSteadyCron(), { timezone: "Asia/Kolkata" });
+
   // Daily + final insights are NOT scheduled here: a QStash schedule at
   // 23:59 IST calls POST /api/insights/internal/final-dispatch (see
   // scripts/registerFinalInsightSchedule.js). An in-process cron missed the
