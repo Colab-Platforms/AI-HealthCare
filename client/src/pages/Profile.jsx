@@ -710,6 +710,19 @@ export default function Profile() {
           </div>
         </div>
 
+        {/* Health Profile (new single-source page) */}
+        <button
+          type="button"
+          onClick={() => navigate("/health-profile")}
+          className="w-full mb-6 p-5 rounded-[2rem] bg-gradient-to-br from-[#064e3b] to-[#042f24] text-left shadow-xl flex items-center justify-between active:scale-[0.99] transition-transform"
+        >
+          <div>
+            <p className="text-white text-base font-black">Health Profile</p>
+            <p className="text-emerald-300/70 text-[11px] font-bold mt-0.5">Goals, medical details, food & fitness in one place</p>
+          </div>
+          <span className="text-emerald-300 text-xl font-black" aria-hidden>›</span>
+        </button>
+
         {/* Settings Card — liquid glass */}
         <div
           className="w-full flex flex-col mx-auto mb-10"
