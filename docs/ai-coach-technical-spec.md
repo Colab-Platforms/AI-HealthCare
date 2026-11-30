@@ -9,7 +9,7 @@
 
 ### Resume on another machine (updated 30 Nov)
 
-**Status (30 Nov, Staging at 544b1f3):** goals in HealthProfile steps 1–6 done behind `GOALS_IN_PROFILE` (step 6 on the home laptop, 30 Nov evening) (section "Goals in HealthProfile" below); content-team push notifications added (next item). 425 health-profile + coach + activity-guard tests pass offline. **Next:** goals step 7 (drop old goal stores + the switch), 8 (Flutter doc); then the Day 3 list and production.
+**Status (30 Nov, Staging at 544b1f3):** goals in HealthProfile steps 1–6 + 7a done; the GOALS_IN_PROFILE switch is gone (steps 6–7a on the home laptop, 30 Nov evening) (section "Goals in HealthProfile" below); content-team push notifications added (next item). 425 health-profile + coach + activity-guard tests pass offline. **Next:** prod rollout of 7a (deploy, then the goal migration right away), then goals step 7b (drop old goal stores + the switch), 8 (Flutter doc); then the Day 3 list and production.
 
 **30 Nov: content-team push notifications (`services/lifecycleNotificationService.js`, not documented before):**
 - Event pushes (fire-and-forget, never block the request): glucose spike (`notifyGlucoseReading`, after-meal reading > 180 mg/dL taken in the last 3 h; from `metricRoutes`), Vault upload (`notifyVaultUpload`, `vaultController`), report ready + "{marker} needs attention" (`notifyReportReady`, `healthController`), streak 7 / 30 days (`notifyStreakMilestone`, `gamificationService` on badge award), TAKE+ welcome (`notifyTakePlusWelcome`, `subscriptionController`). Also: password-changed push (`authController`) and payment past_due push (subscription webhook, inside the status check so a retry doesn't push twice).
@@ -642,7 +642,16 @@ Done (step 6, 30 Nov evening, behind the same switch): every reader of a goal va
 - Tests: `healthProfileGoalReader.test.js` (+2: fitness goal shape = copy, switch on ignores a stale copy). `healthProfileOnlySource.test.js`: `profileView` / `overlayDocs` failed with the switch on (they assumed stored daily goals): pinned to switch off + a new switch-on test (daily goals from `goals`, app settings kept). Full suite 1102: switch off and on both only the 4 known vault failures.
 - Staging `goalModulesE2E.js --flag`: 180 passed, 0 failed; M11 (copies deliberately broken, every reader must still show the profile) 9/9 for old and new user, `/exercise/goals` now in `MOVED_TO_PROFILE`. Without the switch: 97 passed, 0 failed.
 
-Next: 7) drop the old stores + the switch (find remaining copy WRITES: `goalProjection`, `goalAdapter`, `healthGoalService`, `weightLogService` history move), 8) Flutter doc.
+Done (step 7a, 30 Nov evening, home laptop): the GOALS_IN_PROFILE switch is gone; the profile path is the only path.
+- `goalProjection.goalsInProfile()` always returns true (the env var is ignored; the function stays until 7b so call sites read the same). `profileReadService` no longer reads the env var: daily goals always come from `HealthProfile.goals`.
+- Old write paths deleted: signup goal (`authController` register), profile-edit goal input (`updateProfile`, no more `syncGoal`), `setHealthGoal` / `updateHealthGoal` (now only `saveGoalViaProfile`), calorie override, `/lifestyle-goals` PATCH, `/exercise/goals` PUT (response = `loadFitnessGoal`), weight log (profile write + a weight-history entry on the goal copy only), `profileSideEffects` (BMI + cache clear; no goal resync, `syncGoal` dep removed).
+- Kept on purpose (step 7b): the copies (`goalProjection` writes HealthGoal / FitnessGoal / User lifestyle goals after every profile write) as a safety net for prod; HealthGoal also holds the weight history (`startWeight`, `startDate`, `weeklyWeightLogs`). Readers still fall back to the stored goal for a user whose profile has no targets yet (not migrated).
+- `scripts/createCoachTestUser.js` now creates the persona goal through `goalAdapter.saveOnboardingGoal` (was `healthGoalService.syncGoal`), like signup. E2E scripts: `FLAG` is always true.
+- Tests: switch-off tests rewritten to "GOALS_IN_PROFILE=false is ignored" (diet generator, nutritionGoal, loadFitnessGoal, daily goals, profileView / overlayDocs); the two goal-resync side-effect tests removed (behaviour gone); guard test now: old goal stores are written only in `healthGoalService` (scripts / migration) and `nutritionController` (response keys only), plus `goalProjection`. Full suite 1100: only the 4 known vault failures.
+- Staging `goalModulesE2E.js`: 180 passed, 0 failed (old user, new user, new-app user; M1-M11). `goalsStagingE2E.js`: 151 passed, 0 failed, 0 pending.
+- **Rollout (prod):** deploy (Vercel + Render) -> run `migrateGoalsToProfile.js --prod --apply` RIGHT AFTER (until then a not-migrated user with a custom step / water / sleep goal sees the age-based default, and calorie readers use the stored goal) -> `--prod --verify`. `GOALS_IN_PROFILE` no longer matters (can be removed from Vercel / Render).
+
+Next: 7b) once prod runs well on 7a: stop the copies (`goalProjection`), move the weight history off HealthGoal (or keep HealthGoal as a weight-journey log only), drop FitnessGoal and the User lifestyle goal keys, remove `goalsInProfile` and the stored-goal fallbacks; 8) Flutter doc.
 
 ### Health profile API contract (built 23 Nov)
 

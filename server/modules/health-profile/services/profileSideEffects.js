@@ -15,7 +15,6 @@ function createProfileSideEffects({
     User = require('../../../models/User'),
     HealthProfile = require('../models/HealthProfile'),
     PersonalizedDietPlan = require('../../../models/PersonalizedDietPlan'),
-    syncGoal = (userId, opts) => require('../../../services/healthGoalService').syncGoal(userId, opts),
     reconcileFoodPreferences = require('../../../utils/dietConstraints').reconcileFoodPreferences,
     normalizeDietaryPreference = require('../../../utils/dietaryPreference').normalizeDietaryPreference,
     regenerateDietPlan = (userId) => require('../../../controllers/dietRecommendationController').generateDietAfterReport(userId),
@@ -38,26 +37,10 @@ function createProfileSideEffects({
             await User.updateOne({ _id: userId }, { $set: { 'healthMetrics.bmi': bmi } });
         }
 
-        // GOALS_IN_PROFILE=true: the goal is a copy of the profile, already made
-        // after the write committed (goalProjection). Recalculating it here would
-        // use the goal's own inputs and could disagree.
-        if (require('./goalProjection').goalsInProfile()) {
-            await Promise.all([cache.delete(`dashboard:${userId}`), cache.delete(`health_goal:${userId}`)]);
-            return;
-        }
-        // Target weight is a profile fact (goals.targetWeightKg). Keep the goal
-        // in step, or the next weight log would copy the old one back.
-        let targetWeight;
-        if (sections.includes('goals')) {
-            const hp = await HealthProfile.findOne({ user: userId }).select('goals.targetWeightKg').lean();
-            targetWeight = hp?.goals?.targetWeightKg;
-        }
-        // lifestyle changed (activity lives there) -> the goal follows the profile's activity.
-        await syncGoal(userId, { profile: p, targetWeight, syncActivity: sections.includes('lifestyle'), logger });
-        await Promise.all([
-            cache.delete(`dashboard:${userId}`),
-            cache.delete(`health_goal:${userId}`),
-        ]);
+        // The goal is a copy of the profile, already made after the write
+        // committed (goalProjection). Recalculating it here would use the
+        // goal's own inputs and could disagree (goals step 7: always so).
+        await Promise.all([cache.delete(`dashboard:${userId}`), cache.delete(`health_goal:${userId}`)]);
     }
 
     // Diet type changed: drop Jain leftovers from food preferences and rebuild

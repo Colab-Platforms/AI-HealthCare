@@ -80,7 +80,7 @@ function applyView(target, healthProfile, only = null) {
     // profile.lifestyle (steps, sleep, water) come from HealthProfile.goals, the
     // only place they are written. Not set there = removed, so the readers use
     // their age-based defaults (utils/stepGoal, utils/sleepGoal, water 2000).
-    if (roots.profile && process.env.GOALS_IN_PROFILE === 'true') {
+    if (roots.profile) { // goals step 7a: always (the switch is gone)
         const g = healthProfile.goals || {};
         for (const [key, value] of DAILY_GOALS.map(([k, from]) => [k, g[from]])) {
             if (!selected(`profile.lifestyle.${key}`, only)) continue;

@@ -119,11 +119,12 @@ test('diet generator (switch on): no targets in the profile -> the old order (go
     assert.equal(t.calorieGoal, 1850);
 });
 
-test('diet generator (switch off): unchanged, reads the goal as before', async () => {
+// Goals step 7a: the switch is gone; GOALS_IN_PROFILE=false no longer brings the copy back.
+test('diet generator: GOALS_IN_PROFILE=false is ignored, the profile is read (a broken copy never leaks)', async () => {
     const hp = hpWith({ weightDirection: 'lose', targetWeightKg: 62 });
     const t = await withStubs({ hp, copy: brokenCopy, on: false }, () => resolveDietTargets(dietUser));
-    assert.equal(t.source, 'health_goal');
-    assert.equal(t.calorieGoal, 9999);
+    assert.equal(t.calorieGoal, hp.targets.calories);
+    assert.notEqual(t.calorieGoal, 9999);
 });
 
 test('diet generator: a failing profile read falls back, never fails the plan', async () => {
@@ -167,15 +168,16 @@ test('nutritionGoal (switch on): profile numbers in the same shape; a broken cop
     assert.equal(ng.autoCalculated, true);
 });
 
-test('nutritionGoal: manual calories -> autoCalculated false; no targets -> the copy; switch off -> the copy', async () => {
+test('nutritionGoal: manual calories -> autoCalculated false; no targets -> the copy; GOALS_IN_PROFILE=false ignored (step 7a)', async () => {
     const manual = hpWith({ weightDirection: 'maintain', calorieTargetManual: 2400 });
     const m = await withGoalStubs({ hp: manual }, () => healthGoalService.getNutritionGoal(USER_ID));
     assert.equal(m.calorieGoal, 2400);
     assert.equal(m.autoCalculated, false);
     const noTargets = await withGoalStubs({ hp: hpWith({ primary: ['Better Sleep'] }), copy: { ...brokenCopy } }, () => healthGoalService.getNutritionGoal(USER_ID));
     assert.equal(noTargets.calorieGoal, 9999);
-    const off = await withGoalStubs({ hp: hpWith({ weightDirection: 'lose' }), copy: { ...brokenCopy }, on: false }, () => healthGoalService.getNutritionGoal(USER_ID));
-    assert.equal(off.calorieGoal, 9999);
+    const lose = hpWith({ weightDirection: 'lose' });
+    const off = await withGoalStubs({ hp: lose, copy: { ...brokenCopy }, on: false }, () => healthGoalService.getNutritionGoal(USER_ID));
+    assert.equal(off.calorieGoal, lose.targets.calories);
 });
 
 test('GET /nutrition/goals doc: goal numbers from the profile, weight history from the stored goal, progress recalculated', () => {
@@ -227,7 +229,7 @@ test('daily goals (switch on): not set in the profile -> removed, so the age-bas
     assert.notEqual(getSleepGoal(u).goalHours, 5);
 }));
 
-test('daily goals: a query that selected only other keys gets no goals; switch off keeps the stored values', async () => {
+test('daily goals: a query that selected only other keys gets no goals; GOALS_IN_PROFILE=false no longer brings the stored copies back (step 7a)', async () => {
     await withSwitch(true, () => {
         const p = profileView({ avatar: 'a.png', lifestyle: { stepGoal: 1234 } }, hpDaily, ['avatar']);
         assert.equal(p.lifestyle.stepGoal, 1234); // not selected: untouched
@@ -236,8 +238,8 @@ test('daily goals: a query that selected only other keys gets no goals; switch o
     });
     await withSwitch(false, () => {
         const u = userView(storedUser(), hpDaily);
-        assert.equal(u.profile.lifestyle.stepGoal, 1234);
-        assert.equal(u.profile.lifestyle.waterGoalMl, 999);
+        assert.equal(u.profile.lifestyle.stepGoal, hpDaily.goals.stepsPerDay);
+        assert.notEqual(u.profile.lifestyle.waterGoalMl, 999); // the stored copy is never used
     });
 });
 
@@ -256,7 +258,7 @@ test('fitnessGoalFromProfile: same numbers and defaults as the FitnessGoal copy;
     assert.deepEqual({ weeklyMinutesTarget: r.weeklyMinutesTarget, weeklyCaloriesTarget: r.weeklyCaloriesTarget, weeklyDistanceKmTarget: r.weeklyDistanceKmTarget }, projected);
 });
 
-test('loadFitnessGoal: switch on -> profile (a stale FitnessGoal copy is ignored); switch off or no profile goal -> stored goal', async () => {
+test('loadFitnessGoal: profile (a stale FitnessGoal copy is ignored, even with GOALS_IN_PROFILE=false); no profile weekly goal -> stored goal', async () => {
     const reader = require('../modules/health-profile/services/goalReader');
     const stale = { weeklyMinutesTarget: 9 };
     const FitnessGoal = { findOne: () => ({ lean: async () => stale }) };
@@ -268,7 +270,7 @@ test('loadFitnessGoal: switch on -> profile (a stale FitnessGoal copy is ignored
         process.env.GOALS_IN_PROFILE = 'true';
         assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 180);
         process.env.GOALS_IN_PROFILE = 'false';
-        assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 9);
+        assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 180); // step 7a: env ignored
         process.env.GOALS_IN_PROFILE = 'true';
         HealthProfile.findOne = () => ({ select: () => ({ lean: async () => ({ goals: {} }) }), lean: async () => ({ goals: {} }) });
         assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 9);

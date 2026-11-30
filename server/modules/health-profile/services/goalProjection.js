@@ -18,7 +18,10 @@
 const mongoose = require('mongoose');
 const { goalInputs } = require('./goalTargets');
 
-const goalsInProfile = () => process.env.GOALS_IN_PROFILE === 'true';
+// Goals step 7a (30 Nov): the GOALS_IN_PROFILE switch is gone, the profile path
+// is the only path. Kept as a function only so existing call sites read the
+// same; removed with the copies in step 7b. The env var is ignored.
+const goalsInProfile = () => true;
 
 const oid = (id) => new mongoose.Types.ObjectId(String(id));
 const isSet = (v) => v !== undefined && v !== null && v !== '';

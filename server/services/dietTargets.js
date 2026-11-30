@@ -8,7 +8,7 @@
  * HealthGoal said "gain" could therefore get a maintenance plan, and the reverse.
  *
  * Source of truth, in order:
- *   0. HealthProfile targets, when GOALS_IN_PROFILE=true (30 Nov: the only place a goal is written)
+ *   0. HealthProfile targets (30 Nov: the only place a goal is written; always since goals step 7a)
  *   1. active HealthGoal (the only stored goal; User.nutritionGoal removed 26 Nov)
  *   2. old stored targets of a user not migrated yet (read-only)
  *   3. computed from the profile

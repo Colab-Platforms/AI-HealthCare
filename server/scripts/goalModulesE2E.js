@@ -28,7 +28,8 @@
  */
 process.env.VERCEL = '1';
 if (process.argv.includes('--flag')) process.env.GOALS_IN_PROFILE = 'true';
-const FLAG = process.env.GOALS_IN_PROFILE === 'true';
+// Goals step 7a: the switch is gone, the profile path is always on (--flag kept for old commands).
+const FLAG = true;
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -506,7 +507,7 @@ async function main() {
     if (!/staging$/i.test(mongoose.connection.name)) { console.error(`Refusing: DB "${mongoose.connection.name}" is not staging.`); process.exit(1); }
     const server = app.listen(0);
     base = `http://127.0.0.1:${server.address().port}`;
-    console.log(`App on ${base}, DB ${mongoose.connection.name}, GOALS_IN_PROFILE=${FLAG}`);
+    console.log(`App on ${base}, DB ${mongoose.connection.name}, goals in HealthProfile (always since step 7a)`);
 
     let persona = null;
     let snap = null;

@@ -666,30 +666,14 @@ exports.upsertFitnessGoal = async (req, res) => {
   try {
     const { weeklyMinutesTarget, weeklyCaloriesTarget, weeklyDistanceKmTarget } = req.body;
 
-    if (require('../modules/health-profile/services/goalProjection').goalsInProfile()) {
-      // One writer: weekly fitness goals live in HealthProfile.goals; FitnessGoal is its copy.
-      try {
-        await require('../modules/health-profile/services/goalAdapter').setWeeklyFitness(req.user._id, { weeklyMinutesTarget, weeklyCaloriesTarget, weeklyDistanceKmTarget });
-      } catch (err) {
-        if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
-        throw err;
-      }
-      const copy = await require('../modules/health-profile/services/goalReader').loadFitnessGoal(req.user._id);
-      return res.json({ success: true, goal: copy, message: 'Fitness goal saved' });
+    // One writer (goals step 7): weekly fitness goals live in HealthProfile.goals; FitnessGoal is its copy.
+    try {
+      await require('../modules/health-profile/services/goalAdapter').setWeeklyFitness(req.user._id, { weeklyMinutesTarget, weeklyCaloriesTarget, weeklyDistanceKmTarget });
+    } catch (err) {
+      if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
+      throw err;
     }
-
-    const goal = await FitnessGoal.findOneAndUpdate(
-      { userId: req.user._id, isActive: true },
-      {
-        userId: req.user._id,
-        isActive: true,
-        ...(weeklyMinutesTarget !== undefined && { weeklyMinutesTarget: Number(weeklyMinutesTarget) }),
-        ...(weeklyCaloriesTarget !== undefined && { weeklyCaloriesTarget: Number(weeklyCaloriesTarget) }),
-        ...(weeklyDistanceKmTarget !== undefined && { weeklyDistanceKmTarget: Number(weeklyDistanceKmTarget) })
-      },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
-
+    const goal = await require('../modules/health-profile/services/goalReader').loadFitnessGoal(req.user._id);
     res.json({ success: true, goal, message: 'Fitness goal saved' });
   } catch (error) {
     console.error('Upsert fitness goal error:', error);

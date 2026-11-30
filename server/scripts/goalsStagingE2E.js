@@ -27,7 +27,8 @@ process.env.VERCEL = '1'; // server.js: export the app, no crons, no listen
 // old stores are copies. Then every reader must show the profile's numbers
 // (PENDING lines become real checks).
 if (process.argv.includes('--flag')) process.env.GOALS_IN_PROFILE = 'true';
-const FLAG = process.env.GOALS_IN_PROFILE === 'true';
+// Goals step 7a: the switch is gone, the profile path is always on (--flag kept for old commands).
+const FLAG = true;
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 

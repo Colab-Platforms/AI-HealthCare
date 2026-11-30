@@ -809,12 +809,8 @@ exports.register = async (req, res) => {
         // The only stored goal + targets (services/healthGoalService). Uses the
         // pace the user picked (weeklyGoal) and their diabetes flag. Never
         // throws: a goal that can't be saved doesn't fail the registration.
-        if (require('../modules/health-profile/services/goalProjection').goalsInProfile()) {
-          // One writer: the onboarding goal goes to HealthProfile; HealthGoal is its copy.
-          await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(user._id, nutritionGoal);
-        } else {
-          await healthGoalService.syncGoal(user._id, { profile, input: nutritionGoal, create: true }); // the onboarding answers
-        }
+        // One writer (goals step 7): the onboarding goal goes to HealthProfile; HealthGoal is its copy.
+        await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(user._id, nutritionGoal);
 
         // First diet plan, generated in the background right after signup —
         // same trigger used when a diet-type change makes an existing plan
@@ -1692,27 +1688,10 @@ exports.updateProfile = async (req, res) => {
       // Onboarding's goal input (goal, targetWeight, weeklyGoal) creates or updates it;
       // a plain profile edit (weight, height, age, activity, diabetes) recalculates it.
       const goalInput = req.body.nutritionGoal && typeof req.body.nutritionGoal === 'object' ? req.body.nutritionGoal : null;
-      const goalsInProfile = require('../modules/health-profile/services/goalProjection').goalsInProfile();
-      if (goalsInProfile) {
-        // One writer: the goal input goes to HealthProfile; the profile edit above
-        // was already copied to HealthGoal after its commit.
-        if (goalInput) await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(updatedUser._id, goalInput);
-      } else if (goalInput && profileSync.positiveNumber(goalInput.targetWeight)) {
-        // Target weight is a HealthProfile fact (goals.targetWeightKg).
-        await profileSync.writeWithUser(updatedUser._id, { goals: { targetWeightKg: profileSync.positiveNumber(goalInput.targetWeight) } }, {}, { source: 'manual' })
-          .catch((e) => console.error(`[Profile] target weight not synced for user ${updatedUser._id}: ${e.message}`));
-      }
-      let nutritionGoal = null;
-      if (!goalsInProfile && (req.body.profile || goalInput)) {
-        const goal = await healthGoalService.syncGoal(updatedUser._id, {
-          // no profile passed: read back through the User hook = HealthProfile (the saved document lost its health keys)
-          input: goalInput,
-          // activity sent in this edit -> the goal follows it
-          syncActivity: Boolean(req.body.profile?.activityLevel),
-        });
-        nutritionGoal = goal ? HealthGoal.toNutritionGoal(goal) : null;
-      }
-      if (!nutritionGoal) nutritionGoal = await healthGoalService.getNutritionGoal(updatedUser._id);
+      // One writer (goals step 7): the goal input goes to HealthProfile; the profile
+      // edit above was already copied to HealthGoal after its commit.
+      if (goalInput) await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(updatedUser._id, goalInput);
+      const nutritionGoal = await healthGoalService.getNutritionGoal(updatedUser._id);
 
       // Diet type changed -> any already-generated plan was built for the OLD
       // preference and its 21 stored meals can include dishes that now break

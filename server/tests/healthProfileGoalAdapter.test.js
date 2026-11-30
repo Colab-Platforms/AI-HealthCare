@@ -111,13 +111,17 @@ test('FitnessGoal copy only once a weekly goal exists; the daily goals mirror ex
     assert.deepEqual(Object.keys($unset), ['profile.lifestyle.sleepGoalHours']);
 });
 
-test('switch off -> nothing is copied (old flow untouched)', async () => {
+// Goals step 7a: the switch is gone. Whatever GOALS_IN_PROFILE says, the profile path is on.
+test('GOALS_IN_PROFILE is ignored: the profile path is always on', () => {
+    const { goalsInProfile } = require('../modules/health-profile/services/goalProjection');
     const prev = process.env.GOALS_IN_PROFILE;
-    delete process.env.GOALS_IN_PROFILE;
     try {
-        assert.deepEqual(await projectGoals(USER, { profile: profileWith({ weightDirection: 'maintain' }) }), { skipped: true });
+        for (const v of [undefined, 'false', 'true', '0']) {
+            if (v === undefined) delete process.env.GOALS_IN_PROFILE; else process.env.GOALS_IN_PROFILE = v;
+            assert.equal(goalsInProfile(), true, String(v));
+        }
     } finally {
-        if (prev !== undefined) process.env.GOALS_IN_PROFILE = prev;
+        if (prev === undefined) delete process.env.GOALS_IN_PROFILE; else process.env.GOALS_IN_PROFILE = prev;
     }
 });
 
@@ -148,7 +152,7 @@ test('goal screen: weight_gain drops only "muscle" from the focus; maintain has 
 
 // ── guard: the old stores are written only behind the switch ───────────────
 
-test('every write to an old goal store sits in a file that checks GOALS_IN_PROFILE', () => {
+test('old goal stores are written only by goalProjection (copies), healthGoalService and the weight-history log (goals step 7a)', () => {
     const ROOT = path.join(__dirname, '..');
     const WRITES = [
         /healthGoal\.save\(|goal\.save\(/,
@@ -156,9 +160,9 @@ test('every write to an old goal store sits in a file that checks GOALS_IN_PROFI
         /['"`]profile\.lifestyle\.(stepGoal|sleepGoalHours|waterGoalMl)['"`]\]?\s*[:=]/,
         /syncGoal\(\w+/,
     ];
-    // where the old writes may live (each behind goalsInProfile, or the old store's own service)
-    const ALLOWED = new Set(['controllers/nutritionController.js', 'controllers/exerciseController.js', 'controllers/authController.js',
-        'services/weightLogService.js', 'services/healthGoalService.js', 'modules/health-profile/services/profileSideEffects.js']);
+    // where an old-store write may still appear: the old store's own service (scripts / migration),
+    // and nutritionController only as the response keys of PATCH /lifestyle-goals (written through goalAdapter).
+    const ALLOWED = new Set(['controllers/nutritionController.js', 'services/healthGoalService.js']);
     const hits = [];
     const walk = (dir) => {
         for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -174,10 +178,7 @@ test('every write to an old goal store sits in a file that checks GOALS_IN_PROFI
         }
     };
     for (const d of ['controllers', 'services', 'modules', 'utils', 'routes', 'jobs', 'workers']) if (fs.existsSync(path.join(ROOT, d))) walk(path.join(ROOT, d));
-    assert.ok(hits.includes('controllers/nutritionController.js') && hits.includes('services/weightLogService.js'), `scan found the known writers: ${hits.join(', ')}`);
+    assert.ok(hits.includes('services/healthGoalService.js'), `scan found the known writer: ${hits.join(', ')}`);
     const unexpected = hits.filter((f) => !ALLOWED.has(f));
     assert.deepEqual(unexpected, [], `new write to an old goal store: send it through goalAdapter instead (${unexpected.join(', ')})`);
-    for (const f of hits.filter((h) => h !== 'services/healthGoalService.js')) {
-        assert.match(fs.readFileSync(path.join(ROOT, f), 'utf8'), /goalsInProfile/, `${f} writes an old goal store without the GOALS_IN_PROFILE switch`);
-    }
 });
