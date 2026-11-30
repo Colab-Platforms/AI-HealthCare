@@ -130,7 +130,8 @@ async function getActivityAnalytics(userId, range = 'daily', options = {}) {
     ExerciseLog.find({ userId, timestamp: { $gte: exerciseLogWindowStart, $lte: dateMatch.$lte || new Date() } })
       .select('duration category caloriesBurned timestamp').lean(),
     User.findById(userId).select('profile.age profile.lifestyle.stepGoal').lean().then(withProfile),
-    HealthGoal.findOne({ userId, isActive: true }).select('age goalType').lean(),
+    // From HealthProfile with GOALS_IN_PROFILE on (plan step 6), else the stored goal.
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'age goalType' }),
   ]);
 
   const hasWearableConnected = devices.some(w => w.isConnected);

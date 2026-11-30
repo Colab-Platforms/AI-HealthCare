@@ -379,7 +379,7 @@ async function m10ActivityGuard(u, { expectAlert }) {
 // Step 6 tracker: readers moved to the profile must ignore the old copies.
 // The copies are deliberately broken here; a moved reader must still show the
 // profile's numbers. Readers not moved yet are listed as pending.
-const MOVED_TO_PROFILE = new Set(['coach', 'diet generator', 'GET /nutrition/goals', 'GET /auth/profile', 'dashboard', 'dashboard daily goals', '/lifestyle-goals']);
+const MOVED_TO_PROFILE = new Set(['coach', 'diet generator', 'GET /nutrition/goals', 'GET /auth/profile', 'dashboard', 'dashboard daily goals', '/lifestyle-goals', '/exercise/goals']);
 async function m11ReadersIndependent(u) {
     if (!FLAG) return info('switch off: skipped');
     const db = mongoose.connection.db;

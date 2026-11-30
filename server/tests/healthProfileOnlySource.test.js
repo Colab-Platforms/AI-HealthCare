@@ -15,6 +15,13 @@ const { profileView, overlayDocs, withProfile, isOverlaid, userIdsMatching } = r
 const { HEALTH_PATHS, stripUpdate, wantsProfile } = require('../modules/health-profile/services/userProfilePlugin');
 
 const ID = new mongoose.Types.ObjectId();
+// Pins GOALS_IN_PROFILE off for one test (restored after).
+function pinGoalsSwitchOff(t) {
+    const before = process.env.GOALS_IN_PROFILE;
+    process.env.GOALS_IN_PROFILE = 'false';
+    t.after(() => { if (before === undefined) delete process.env.GOALS_IN_PROFILE; else process.env.GOALS_IN_PROFILE = before; });
+}
+
 const HP = {
     user: ID,
     basic: { age: 67, gender: 'female' },
@@ -31,7 +38,8 @@ const fakeHP = (doc = HP) => ({
     find: () => ({ select: () => ({ lean: async () => (doc ? [doc] : []) }) }),
 });
 
-test('profileView: health keys from HealthProfile, app settings as stored, stale stored facts replaced', () => {
+test('profileView: health keys from HealthProfile, app settings as stored, stale stored facts replaced', (t) => {
+    pinGoalsSwitchOff(t); // stored daily goals are app settings only with GOALS_IN_PROFILE off
     const stored = {
         age: 60, weight: 90, allergies: ['Dust'], avatar: 'a.png',
         lifestyle: { smoker: true, waterGoalMl: 2500, stepGoal: 9000, sleepGoalHours: 7.5 },
@@ -95,7 +103,8 @@ test('overlayDocs: lean objects in place, marked; second call reads nothing', as
     assert.equal(same, user);
 });
 
-test('overlayDocs: a Mongoose document gets the values without being marked modified', async () => {
+test('overlayDocs: a Mongoose document gets the values without being marked modified', async (t) => {
+    pinGoalsSwitchOff(t); // stored daily goals are app settings only with GOALS_IN_PROFILE off
     const User = require('../models/User');
     const doc = User.hydrate({ _id: ID, name: 'B', email: 'b@example.invalid', profile: { age: 1, lifestyle: { stepGoal: 8000 } } });
     await overlayDocs([doc], { HealthProfile: fakeHP() });
@@ -348,4 +357,17 @@ test('disabilities: the coach can save one from chat (fact target), and asks whi
     assert.equal(isVague({ target: 'disabilities', value: 'yes' }), true);
     assert.equal(specifyQuestion('disabilities', true), 'Kaunsi disability hai?');
     assert.match(describeFact({ target: 'disabilities', value: 'polio' }), /physical disability: polio/);
+});
+
+test('profileView with GOALS_IN_PROFILE on: daily goals come from HealthProfile.goals, stored copies ignored', (t) => {
+    const before = process.env.GOALS_IN_PROFILE;
+    process.env.GOALS_IN_PROFILE = 'true';
+    t.after(() => { if (before === undefined) delete process.env.GOALS_IN_PROFILE; else process.env.GOALS_IN_PROFILE = before; });
+    const stored = { avatar: 'a.png', lifestyle: { waterGoalMl: 2500, stepGoal: 9000, sleepGoalHours: 7.5, waterGlassSizeMl: 300 } };
+    const v = profileView(stored, { ...HP, goals: { stepsPerDay: 6000, waterMlPerDay: 2200 } });
+    assert.equal(v.lifestyle.stepGoal, 6000);
+    assert.equal(v.lifestyle.waterGoalMl, 2200);
+    assert.equal(v.lifestyle.sleepGoalHours, undefined); // not set in the profile -> age-based default downstream
+    assert.equal(v.lifestyle.waterGlassSizeMl, 300); // app setting untouched
+    assert.equal(v.avatar, 'a.png');
 });

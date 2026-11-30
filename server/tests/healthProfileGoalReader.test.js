@@ -240,3 +240,40 @@ test('daily goals: a query that selected only other keys gets no goals; switch o
         assert.equal(u.profile.lifestyle.waterGoalMl, 999);
     });
 });
+
+// ── step 6: exercise screens (30 Nov, home laptop) ────────────────────────
+
+test('fitnessGoalFromProfile: same numbers and defaults as the FitnessGoal copy; null without a weekly goal', () => {
+    const { fitnessGoalFromProfile } = require('../modules/health-profile/services/goalReader');
+    assert.equal(fitnessGoalFromProfile({ goals: {} }), null);
+    assert.equal(fitnessGoalFromProfile(null), null);
+    assert.deepEqual(fitnessGoalFromProfile({ goals: { weeklyActiveMinutes: 200 } }), {
+        weeklyMinutesTarget: 200, weeklyCaloriesTarget: 2000, weeklyDistanceKmTarget: 10, isActive: true, source: 'health_profile',
+    });
+    // must match goalProjection.projectFitnessGoal for the same profile
+    const projected = { weeklyMinutesTarget: 90, weeklyCaloriesTarget: 1500, weeklyDistanceKmTarget: 5 };
+    const r = fitnessGoalFromProfile({ goals: { weeklyActiveMinutes: 90, weeklyWorkoutCalories: 1500, weeklyDistanceKm: 5 } });
+    assert.deepEqual({ weeklyMinutesTarget: r.weeklyMinutesTarget, weeklyCaloriesTarget: r.weeklyCaloriesTarget, weeklyDistanceKmTarget: r.weeklyDistanceKmTarget }, projected);
+});
+
+test('loadFitnessGoal: switch on -> profile (a stale FitnessGoal copy is ignored); switch off or no profile goal -> stored goal', async () => {
+    const reader = require('../modules/health-profile/services/goalReader');
+    const stale = { weeklyMinutesTarget: 9 };
+    const FitnessGoal = { findOne: () => ({ lean: async () => stale }) };
+    const before = process.env.GOALS_IN_PROFILE;
+    const HealthProfile = require('../modules/health-profile/models/HealthProfile');
+    const origFind = HealthProfile.findOne;
+    try {
+        HealthProfile.findOne = () => ({ select: () => ({ lean: async () => ({ goals: { weeklyActiveMinutes: 180 } }) }), lean: async () => ({ goals: { weeklyActiveMinutes: 180 } }) });
+        process.env.GOALS_IN_PROFILE = 'true';
+        assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 180);
+        process.env.GOALS_IN_PROFILE = 'false';
+        assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 9);
+        process.env.GOALS_IN_PROFILE = 'true';
+        HealthProfile.findOne = () => ({ select: () => ({ lean: async () => ({ goals: {} }) }), lean: async () => ({ goals: {} }) });
+        assert.equal((await reader.loadFitnessGoal(new mongoose.Types.ObjectId(), { FitnessGoal })).weeklyMinutesTarget, 9);
+    } finally {
+        HealthProfile.findOne = origFind;
+        if (before === undefined) delete process.env.GOALS_IN_PROFILE; else process.env.GOALS_IN_PROFILE = before;
+    }
+});

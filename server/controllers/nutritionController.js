@@ -1657,7 +1657,7 @@ async function computeNutritionScorePeriod(userId, range, { startDate: customSta
 
   const [user, healthGoal, summaries] = await Promise.all([
     User.findById(userId).select('profile.age profile.gender profile.weight').lean().then(withProfile),
-    HealthGoal.findOne({ userId, isActive: true }).select('goalType currentWeight').lean(),
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'goalType currentWeight' }),
     NutritionSummary.find({
       userId,
       date: { $gte: matchStart, $lte: matchEnd },
@@ -1839,7 +1839,7 @@ exports.getNutritionScore = async (req, res) => {
 
     const [user, healthGoal] = await Promise.all([
       User.findById(req.user._id).select('profile.age profile.gender profile.weight').lean().then(withProfile),
-      HealthGoal.findOne({ userId: req.user._id, isActive: true }).select('goalType currentWeight').lean(),
+      require('../modules/health-profile/services/goalReader').loadActiveGoal(req.user._id, { select: 'goalType currentWeight' }),
     ]);
     const profile = {
       age: user?.profile?.age,
@@ -2041,7 +2041,7 @@ exports.getActivityWeek = async (req, res) => {
 // Get meal recommendations
 exports.getRecommendations = async (req, res) => {
   try {
-    const healthGoal = await HealthGoal.findOne({ userId: req.user._id });
+    const healthGoal = await require('../modules/health-profile/services/goalReader').loadActiveGoal(req.user._id); // profile with GOALS_IN_PROFILE on (step 6)
 
     if (!healthGoal) {
       return res.status(404).json({
@@ -2117,7 +2117,7 @@ async function updateDailySummary(userId, date) {
         const goalCacheKey = `health_goal:${userId}`;
         const cached = await cache.get(goalCacheKey);
         if (cached) return cached;
-        const goal = await HealthGoal.findOne({ userId, isActive: true }).sort({ createdAt: -1 }).lean();
+        const goal = await require('../modules/health-profile/services/goalReader').loadActiveGoal(userId);
         if (goal) await cache.set(goalCacheKey, goal, 15 * 60);
         return goal;
       })(),
@@ -2595,7 +2595,7 @@ exports.getHealthyAlternatives = async (req, res) => {
     }
 
     // Get user's preferences
-    const healthGoal = await HealthGoal.findOne({ userId: req.user._id });
+    const healthGoal = await require('../modules/health-profile/services/goalReader').loadActiveGoal(req.user._id); // profile with GOALS_IN_PROFILE on (step 6)
     const User = require('../models/User');
     const user = await User.findById(req.user._id);
 

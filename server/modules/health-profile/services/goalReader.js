@@ -103,4 +103,46 @@ function goalDocFromProfile(hp, stored = null) {
     };
 }
 
-module.exports = { goalsInProfile, loadGoalProfile, goalFromProfile, withGoalSettings, goalDocFromProfile };
+// The weekly fitness goal the exercise screen reads (FitnessGoal shape), from
+// HealthProfile.goals, with the same rule as goalProjection.projectFitnessGoal:
+// null until the profile has a weekly fitness goal; a target never set shows
+// FitnessGoal's own default (150 min, 2000 kcal, 10 km).
+function fitnessGoalFromProfile(hp) {
+    const g = hp?.goals || {};
+    const isSet = (v) => v !== undefined && v !== null;
+    if (![g.weeklyActiveMinutes, g.weeklyWorkoutCalories, g.weeklyDistanceKm].some(isSet)) return null;
+    return {
+        weeklyMinutesTarget: g.weeklyActiveMinutes ?? 150,
+        weeklyCaloriesTarget: g.weeklyWorkoutCalories ?? 2000,
+        weeklyDistanceKmTarget: g.weeklyDistanceKm ?? 10,
+        isActive: true,
+        source: 'health_profile',
+    };
+}
+
+// One call for the exercise screens: with the switch on, the profile's weekly
+// goal; otherwise (or when the profile has none yet) the stored FitnessGoal.
+async function loadFitnessGoal(userId, { FitnessGoal = require('../../../models/FitnessGoal') } = {}) {
+    if (goalsInProfile()) {
+        const fromProfile = fitnessGoalFromProfile(await loadGoalProfile(userId).catch(() => null));
+        if (fromProfile) return fromProfile;
+    }
+    return FitnessGoal.findOne({ userId, isActive: true }).lean();
+}
+
+// The active goal in HealthGoal's shape (age, goalType, currentWeight,
+// dailyCalorieTarget, macroTargets ...) for readers that used
+// HealthGoal.findOne({ userId, isActive: true }): from the profile with the
+// switch on (and targets computed), otherwise the stored goal. `select` only
+// applies to the stored fallback.
+async function loadActiveGoal(userId, { select = null, HealthGoal = require('../../../models/HealthGoal') } = {}) {
+    if (goalsInProfile()) {
+        const fromProfile = goalFromProfile(await loadGoalProfile(userId).catch(() => null));
+        if (fromProfile) return fromProfile;
+    }
+    let q = HealthGoal.findOne({ userId, isActive: true }); // one active goal per user
+    if (select) q = q.select(select);
+    return q.lean();
+}
+
+module.exports = { goalsInProfile, loadGoalProfile, goalFromProfile, withGoalSettings, goalDocFromProfile, fitnessGoalFromProfile, loadFitnessGoal, loadActiveGoal };

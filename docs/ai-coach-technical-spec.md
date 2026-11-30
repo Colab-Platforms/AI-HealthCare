@@ -9,7 +9,7 @@
 
 ### Resume on another machine (updated 30 Nov)
 
-**Status (30 Nov, Staging at 544b1f3):** goals in HealthProfile steps 1–5 done behind `GOALS_IN_PROFILE` (section "Goals in HealthProfile" below); content-team push notifications added (next item). 425 health-profile + coach + activity-guard tests pass offline. **Next:** goals step 6 (readers move to `goals` / `targets` module by module, contradiction test per module), 7 (drop old goal stores + the switch), 8 (Flutter doc); then the Day 3 list and production.
+**Status (30 Nov, Staging at 544b1f3):** goals in HealthProfile steps 1–6 done behind `GOALS_IN_PROFILE` (step 6 on the home laptop, 30 Nov evening) (section "Goals in HealthProfile" below); content-team push notifications added (next item). 425 health-profile + coach + activity-guard tests pass offline. **Next:** goals step 7 (drop old goal stores + the switch), 8 (Flutter doc); then the Day 3 list and production.
 
 **30 Nov: content-team push notifications (`services/lifecycleNotificationService.js`, not documented before):**
 - Event pushes (fire-and-forget, never block the request): glucose spike (`notifyGlucoseReading`, after-meal reading > 180 mg/dL taken in the last 3 h; from `metricRoutes`), Vault upload (`notifyVaultUpload`, `vaultController`), report ready + "{marker} needs attention" (`notifyReportReady`, `healthController`), streak 7 / 30 days (`notifyStreakMilestone`, `gamificationService` on badge award), TAKE+ welcome (`notifyTakePlusWelcome`, `subscriptionController`). Also: password-changed push (`authController`) and payment past_due push (subscription webhook, inside the status check so a retry doesn't push twice).
@@ -634,7 +634,15 @@ Done (step 5, behind `GOALS_IN_PROFILE=true`, off by default): every old goal AP
 
 Module-by-module staging E2E (`scripts/goalModulesE2E.js`, 30 Nov): M1 profile API, M2 goals via profile API, M3 old goal screen, M4 calorie override, M5 daily goals, M6 weekly fitness goal, M7 weight log, M8 signup + old profile edit (+ new-app signup), M9 migration, M10 activity guard on goals; each for an old user (persona, restored after) and a new user. Switch on: 162 passed, 0 failed (after every module all 6 calorie readers + protein + `/lifestyle-goals` + `/exercise/goals` = profile). Switch off: 97 passed, 0 failed (today's behaviour unchanged). Bug found + fixed: the goal rule "fast loss with diabetes / heart / kidney" never fired, because HealthGoal stores a loss pace as negative (-0.8) and the rule compared `>= 0.75`; it now compares the size (`goalRules.js`, test with a negative pace added).
 
-Next: 6) readers move to `goals` / `targets` module by module, with a contradiction test per module; 7) drop the old stores + the switch; 8) Flutter doc.
+Done (step 6, 30 Nov evening, behind the same switch): every reader of a goal value reads the profile, never the copies.
+- Daily goals (steps / sleep / water): `profileReadService.withProfile` already overlays `goals.stepsPerDay / sleepHoursPerNight / waterMlPerDay` with the switch on, so every reader that loads the user through `withProfile` (dashboard, `/lifestyle-goals`, wearable screens, daily score, daily insights, old chat) is moved.
+- Calorie / goal-type readers through `goalReader.loadActiveGoal(userId, { select })` (profile `goalFromProfile` with the switch on and targets computed, else the stored HealthGoal): `dailyHealthScoreService`, `activityAnalyticsService`, `exerciseController` adherence, `nutritionController` nutrition score range + day score, meal recommendations, dashboard goal cache, diet suggestions. (Two of those used `HealthGoal.findOne({ userId })` without `isActive`; now the active goal only, like every other screen.)
+- Weekly fitness goal (`/exercise/goals`, weekly summary, trends, the response after saving) through `goalReader.loadFitnessGoal` / `fitnessGoalFromProfile` (same defaults as `projectFitnessGoal`: 150 min, 2000 kcal, 10 km; null until a weekly goal is set).
+- Not readers (left as is): `weightLogService` (weight history is a log), `dietTargets` fallback for users without targets, the goal-screen write paths (`goalAdapter` with the switch on).
+- Tests: `healthProfileGoalReader.test.js` (+2: fitness goal shape = copy, switch on ignores a stale copy). `healthProfileOnlySource.test.js`: `profileView` / `overlayDocs` failed with the switch on (they assumed stored daily goals): pinned to switch off + a new switch-on test (daily goals from `goals`, app settings kept). Full suite 1102: switch off and on both only the 4 known vault failures.
+- Staging `goalModulesE2E.js --flag`: 180 passed, 0 failed; M11 (copies deliberately broken, every reader must still show the profile) 9/9 for old and new user, `/exercise/goals` now in `MOVED_TO_PROFILE`. Without the switch: 97 passed, 0 failed.
+
+Next: 7) drop the old stores + the switch (find remaining copy WRITES: `goalProjection`, `goalAdapter`, `healthGoalService`, `weightLogService` history move), 8) Flutter doc.
 
 ### Health profile API contract (built 23 Nov)
 

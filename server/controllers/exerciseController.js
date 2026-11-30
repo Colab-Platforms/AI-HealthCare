@@ -336,9 +336,10 @@ exports.getExerciseAdherenceData = async (req, res) => {
       : 'weekly';
     const { date, startDate, endDate } = req.query;
 
-    const healthGoal = await withTimeout(
-      HealthGoal.findOne({ userId: req.user._id, isActive: true }).sort({ createdAt: -1 })
-    );
+    // Goal from HealthProfile with GOALS_IN_PROFILE on (plan step 6); else the stored goal.
+    const reader = require('../modules/health-profile/services/goalReader');
+    const healthGoal = (reader.goalsInProfile() && reader.goalFromProfile(await reader.loadGoalProfile(req.user._id).catch(() => null)))
+      || await withTimeout(HealthGoal.findOne({ userId: req.user._id, isActive: true }).sort({ createdAt: -1 }));
     if (!healthGoal) {
       return res.status(404).json({ success: false, message: 'Set your fitness goal first to get exercise targets' });
     }
@@ -607,7 +608,7 @@ exports.getWeeklySummary = async (req, res) => {
         userId: req.user._id,
         date: { $gte: startDate, $lte: endDate }
       }).sort({ date: 1 }),
-      FitnessGoal.findOne({ userId: req.user._id, isActive: true }).lean()
+      require('../modules/health-profile/services/goalReader').loadFitnessGoal(req.user._id)
     ]);
 
     const weeklyStats = {
@@ -652,7 +653,7 @@ exports.getWeeklySummary = async (req, res) => {
 // Get the user's active weekly fitness goal, or sensible defaults if none set
 exports.getFitnessGoal = async (req, res) => {
   try {
-    const goal = await FitnessGoal.findOne({ userId: req.user._id, isActive: true }).lean();
+    const goal = await require('../modules/health-profile/services/goalReader').loadFitnessGoal(req.user._id);
     res.json({ success: true, goal: goal || { ...DEFAULT_WEEKLY_GOAL, isDefault: true } });
   } catch (error) {
     console.error('Get fitness goal error:', error);
@@ -673,7 +674,7 @@ exports.upsertFitnessGoal = async (req, res) => {
         if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
         throw err;
       }
-      const copy = await FitnessGoal.findOne({ userId: req.user._id, isActive: true }).lean();
+      const copy = await require('../modules/health-profile/services/goalReader').loadFitnessGoal(req.user._id);
       return res.json({ success: true, goal: copy, message: 'Fitness goal saved' });
     }
 
@@ -793,7 +794,7 @@ exports.getWeeklyTrends = async (req, res) => {
         userId: req.user._id,
         timestamp: { $gte: rangeStart }
       }).select('timestamp duration caloriesBurned distance category').lean()),
-      FitnessGoal.findOne({ userId: req.user._id, isActive: true }).lean()
+      require('../modules/health-profile/services/goalReader').loadFitnessGoal(req.user._id)
     ]);
 
     const weekBuckets = [];

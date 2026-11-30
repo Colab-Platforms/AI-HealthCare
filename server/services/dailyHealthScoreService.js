@@ -155,7 +155,8 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
     // nutrientTargets.getAmdrRanges) — not the full doc. Falls back to
     // User.profile.age/weight (already fetched above) and no goal-type
     // override if the user hasn't set an active goal yet.
-    HealthGoal.findOne({ userId, isActive: true }).select('age goalType currentWeight dailyCalorieTarget').lean(),
+    // From HealthProfile with GOALS_IN_PROFILE on (plan step 6), else the stored goal.
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'age goalType currentWeight dailyCalorieTarget' }),
     // Rolling 7-day window, not "did they train today" — strength guidance is
     // 2-3 sessions/WEEK, not daily, so a single day's yes/no reads a correctly-
     // spaced rest day as a failure. A trailing week gives every day of a
