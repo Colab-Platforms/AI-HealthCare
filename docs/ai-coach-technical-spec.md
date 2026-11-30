@@ -653,6 +653,23 @@ Done (step 7a, 30 Nov evening, home laptop): the GOALS_IN_PROFILE switch is gone
 
 Next: 7b) once prod runs well on 7a: stop the copies (`goalProjection`), move the weight history off HealthGoal (or keep HealthGoal as a weight-journey log only), drop FitnessGoal and the User lifestyle goal keys, remove `goalsInProfile` and the stored-goal fallbacks; 8) Flutter doc.
 
+#### Step 7b plan (agreed 30 Nov, not started)
+Goal: profile is the only goal store; old stores stop. Order 4 → 3 → 2 → 1 → 5 → 6, tests after each, API shape (7) kept every step. Staging first.
+1. Stop the copies: `goalProjection` no longer writes HealthGoal / FitnessGoal / User lifestyle goal keys.
+2. Weight history: move `HealthGoal.weeklyWeightLogs` (written by `weightLogService`) to its own store (new `WeightLog` collection or the existing weight records); migration script with dry-run, then apply. Riskiest part.
+3. `startWeight` / `startDate` (progress %) move into profile goals.
+4. Last direct readers move to `goalReader`: e.g. `dailyInsightService.buildProfile` reads goalType with `HealthGoal.findOne` (would go empty once copies stop), any other `HealthGoal.findOne` / `FitnessGoal` reads.
+5. Remove fallbacks in `goalReader` ("profile empty → read HealthGoal") and the `goalsInProfile()` function.
+6. Drop `FitnessGoal` model, User `lifestyle.stepGoal / sleepGoalHours / waterGoalMl`, HealthGoal goal fields — code only; DB data kept for rollback.
+7. API responses keep the same shape (`healthGoal`, `fitnessGoal` keys) built from the profile, so the Flutter app does not break.
+8. Tests on Staging: unit suite, `goalModulesE2E`, `goalsStagingE2E`, weight migration dry-run/apply; old, new and new-app users.
+
+#### Daily insights and HealthProfile (checked 30 Nov)
+- Nightly cron 23:59 IST (`runDailyInsightCron` → `processUserDay`): `buildProfile` (user via `withProfile`: name, age, gender, conditions, activity level, sleep/step/water goals) + `collectOverallData` (sleep, steps, meals, workouts, water, vitals, smoke/alcohol, score; calorie goal from NutritionSummary) → code picks tier + link (`buildCategories`) → model writes 2 sentences → text checks/repair → `FinalDailyInsight` + `DailyInsight` (shown D+1).
+- No change needed now: goal edits in the profile reach the next night's insight.
+- 7b: goalType line in `buildProfile` must move to `loadActiveGoal`.
+- Optional quality fix: diet type, allergies, intolerances, medications are not in the insight prompt (a veg user can get a meat suggestion).
+
 ### Health profile API contract (built 23 Nov)
 
 Sections: scalar `basic | body | lifestyle | diet | fitness | goals | coachPreferences`; lists `conditions | medications | allergies | surgeries | familyHistory` (field names: section 4 / `models/HealthProfile.js`).
