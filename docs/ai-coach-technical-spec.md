@@ -7,7 +7,15 @@
 
 ## 0. Progress (start here)
 
-### Resume on another machine (updated 25 Nov)
+### Resume on another machine (updated 30 Nov)
+
+**Status (30 Nov, Staging at 544b1f3):** goals in HealthProfile steps 1–5 done behind `GOALS_IN_PROFILE` (section "Goals in HealthProfile" below); content-team push notifications added (next item). 425 health-profile + coach + activity-guard tests pass offline. **Next:** goals step 6 (readers move to `goals` / `targets` module by module, contradiction test per module), 7 (drop old goal stores + the switch), 8 (Flutter doc); then the Day 3 list and production.
+
+**30 Nov: content-team push notifications (`services/lifecycleNotificationService.js`, not documented before):**
+- Event pushes (fire-and-forget, never block the request): glucose spike (`notifyGlucoseReading`, after-meal reading > 180 mg/dL taken in the last 3 h; from `metricRoutes`), Vault upload (`notifyVaultUpload`, `vaultController`), report ready + "{marker} needs attention" (`notifyReportReady`, `healthController`), streak 7 / 30 days (`notifyStreakMilestone`, `gamificationService` on badge award), TAKE+ welcome (`notifyTakePlusWelcome`, `subscriptionController`). Also: password-changed push (`authController`) and payment past_due push (subscription webhook, inside the status check so a retry doesn't push twice).
+- Daily crons in `server.js` (IST): 10:00 `runOnboardingCron`, 18:05 `runReportFollowupCron` (monthly re-test reminder, max 6, not for reports uploaded < 28 days ago), 20:00 `runGlucoseMissingCron`, 21:00 `runGlucoseSteadyCron` (thresholds 70 / 180 mg/dL, mmol converted).
+- Once-only sends go through `sendOnce(userId, type, periodKey)`: a unique `NudgeLog` row is claimed BEFORE pushing (same claim-first pattern as the nudge cron), so retries, overlapping crons or a second instance send nothing twice. `NudgeLog` model, `notificationService`, `nudgeService` and `utils/supplementReminderMessage` were adjusted for this. Respects `NotificationPreference`.
+- Tests: `tests/lifecycleNotifications.test.js`. Note: in-process crons run on every instance that runs `server.js`; dedupe makes that safe, but check they don't run on Vercel serverless (no long-lived process).
 
 **25 Nov late (committed on Staging):**
 - **Web chat connected** (`client/src/pages/AIChat.jsx`): sends `coachEvents: true` and only the earlier turns as history (the server adds the current message; the old page sent it twice); shows typed events (Saved · Undo via `POST /api/health-profile/undo/:historyId`, Yes / No for `profile_confirm` / `food_log_confirm`, chips for `food_logged`, `meal_pref_saved`, `profile_undone`); calls `POST /api/coach/opener` once when the chat page opens (not with an `initialQuery`), shows it as the first bubble, saves it to history; the local "Hello ..." greeting is never saved and is replaced by the opener.
