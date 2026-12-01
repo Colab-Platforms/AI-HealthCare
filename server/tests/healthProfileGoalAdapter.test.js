@@ -92,7 +92,8 @@ test('no HealthGoal yet -> one is inserted from the profile; no targets -> nothi
     assert.equal(coll.calls[0].doc.isActive, true);
 
     const none = fakeHealthGoal({ _id: 'g1' });
-    assert.equal(await projectHealthGoal(USER, profileWith({ primary: ['Better Sleep'] }), { HealthGoal: none.FakeGoal, now: NOW }), null);
+    // no targets (body facts missing): nothing to copy
+    assert.equal(await projectHealthGoal(USER, { goals: { primary: ['Better Sleep'] } }, { HealthGoal: none.FakeGoal, now: NOW }), null);
     assert.equal(none.coll.calls.length, 0);
 });
 

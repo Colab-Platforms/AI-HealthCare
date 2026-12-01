@@ -25,7 +25,9 @@ test('goalFromProfile: HealthGoal shape with the profile numbers; null without t
     assert.deepEqual(g.macroTargets, { protein: hp.targets.protein, carbs: hp.targets.carbs, fats: hp.targets.fats, fiber: hp.targets.fiber });
     assert.equal(g.weeklyGoal, 0.5);
     assert.equal(g.age, 40);
-    assert.equal(goalFromProfile(hpWith({ primary: ['Better Sleep'] })), null);
+    // no goal chosen: the default maintain targets (1 Dec); no body facts: null
+    assert.equal(goalFromProfile(hpWith({ primary: ['Better Sleep'] })).goalType, 'maintain');
+    assert.equal(goalFromProfile({ goals: { primary: ['Better Sleep'] } }), null);
     assert.equal(goalFromProfile(null), null);
 });
 
@@ -114,7 +116,7 @@ test('diet generator (switch on): recomp keeps maintenance calories with the mus
 });
 
 test('diet generator (switch on): no targets in the profile -> the old order (goal copy) still works', async () => {
-    const t = await withStubs({ hp: hpWith({ primary: ['Better Sleep'] }), copy: { goalType: 'maintain', dailyCalorieTarget: 1850, macroTargets: { protein: 80, carbs: 200, fats: 60 } } }, () => resolveDietTargets(dietUser));
+    const t = await withStubs({ hp: { goals: { primary: ['Better Sleep'] } }, copy: { goalType: 'maintain', dailyCalorieTarget: 1850, macroTargets: { protein: 80, carbs: 200, fats: 60 } } }, () => resolveDietTargets(dietUser));
     assert.equal(t.source, 'health_goal');
     assert.equal(t.calorieGoal, 1850);
 });
@@ -173,7 +175,7 @@ test('nutritionGoal: manual calories -> autoCalculated false; no targets -> the 
     const m = await withGoalStubs({ hp: manual }, () => healthGoalService.getNutritionGoal(USER_ID));
     assert.equal(m.calorieGoal, 2400);
     assert.equal(m.autoCalculated, false);
-    const noTargets = await withGoalStubs({ hp: hpWith({ primary: ['Better Sleep'] }), copy: { ...brokenCopy } }, () => healthGoalService.getNutritionGoal(USER_ID));
+    const noTargets = await withGoalStubs({ hp: { goals: { primary: ['Better Sleep'] } }, copy: { ...brokenCopy } }, () => healthGoalService.getNutritionGoal(USER_ID));
     assert.equal(noTargets.calorieGoal, 9999);
     const lose = hpWith({ weightDirection: 'lose' });
     const off = await withGoalStubs({ hp: lose, copy: { ...brokenCopy }, on: false }, () => healthGoalService.getNutritionGoal(USER_ID));
@@ -193,7 +195,7 @@ test('GET /nutrition/goals doc: goal numbers from the profile, weight history fr
     assert.equal(doc.startWeight, 74);
     assert.deepEqual(doc.weeklyWeightLogs, [{ weight: 72 }]);
     assert.equal(doc.progressPercent, 33); // 74 -> 70 of 74 -> 62
-    assert.equal(goalDocFromProfile(hpWith({ primary: ['x'] }), stored), null);
+    assert.equal(goalDocFromProfile({ goals: { primary: ['x'] } }, stored), null);
     assert.equal(goalDocFromProfile(hp, null).startWeight, 70); // no stored goal: starts today
 });
 

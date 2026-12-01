@@ -142,7 +142,7 @@ test('PATCH section: saves, mirrors, returns the fresh profile, runs side effect
     assert.equal(res.body.profile.body.weightKg, 74);
     assert.equal(res.body.profile.body.meta.source, 'manual');
     assert.equal(user().profile.weight, 74);
-    assert.deepEqual(effects, [['body']]);
+    assert.deepEqual(effects, [['body', 'targets']]); // weight moves the calorie targets too
 });
 
 test('PATCH section: same value again is a no-op, no side effects', async () => {

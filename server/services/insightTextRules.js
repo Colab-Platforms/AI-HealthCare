@@ -94,12 +94,15 @@ function autoFix(parsed) {
 const LOW_STEPS = new Set(['not_started', 'just_started', 'low']);
 const STEPS_NEAR = new Set(['close_to_goal', 'goal_met']);
 const MEALS_NOT_LOGGED_WORDS = /\b(meals?|food|nutrition)( and \w+)? (are|is|were|was|have|has)( still)? not (been )?(logged|recorded|tracked)\b|\bno meals?\b|\b(log|add) your first meal\b|\bnothing (logged|eaten)\b/i;
-const SLEEP_SHORT_WORDS = /\b(less|short|shorter|below|under|not quite|didn't quite|fell)\b[^.;]{0,25}\b(sleep|goal|target|night)\b|\b(sleep|night)\b[^.;]{0,25}\b(short|less|below|under)\b|\bless sleep\b/i;
+const EAT_MORE_WORDS = /\b(next|another|one more|your next) (meal|snack)\b|\b(add|have|eat|grab|log) (a |another |one more |your next )?(snack|meal|lunch|dinner|breakfast)\b|\beat (a bit |a little )?more\b/i;
+const SLEEP_SHORT_WORDS =/\b(less|short|shorter|below|under|not quite|didn't quite|fell)\b[^.;]{0,25}\b(sleep|goal|target|night)\b|\b(sleep|night)\b[^.;]{0,25}\b(short|less|below|under)\b|\bless sleep\b/i;
 const INTAKE_UNDER = new Set(['just_started', 'low', 'about_half']);
 const intakeGood = (word) => new RegExp(`\\b(${word})\\b[^.,;]{0,25}\\b(on track|enough|met|hit|reached|right on)\\b|\\b(hit|met|reached) your (${word}) goal\\b`, 'i');
-const GOALS_LOGGED_WORDS =/\bgoals?\b[^.;]{0,15}\b(aren't|are not|isn't|is not|haven't been|has not been|not) (yet )?(logged|tracked|recorded)\b|\blog (your|the) (\w+ )?goals?\b/i;
+// "goals aren't logged" itself, not "halfway to your goal and water is not logged".
+const GOALS_LOGGED_WORDS = /\bgoals?\s+(aren't|are not|isn't|is not|haven't been|have not been|has not been|were not|weren't)\s+(yet\s+)?(logged|tracked|recorded)\b|\blog (your|the) (\w+ )?goals?\b/i;
 const SLEEP_LOW_WORDS = /\bsleep\b[^.,;]{0,20}\b(low|poor|bad)\b|\b(low|poor|bad) sleep\b/i;
-const STEPS_FAR_WORDS = /\b(well short|far (from|off|below)|barely moved|very low|steps (were|stayed|are|remained) (low|short))\b/i;
+// About the STEPS ("sleep was well short" is not about steps).
+const STEPS_FAR_WORDS = /\b(steps?|walking|movement|activity)\b[^.,;]{0,25}\b(well short|far (from|off|below)|very low|low|short)\b|\b(well short|far (from|off|below)) (of )?(your )?step goal\b|\bbarely moved\b/i;
 const STEPS_CLOSE_WORDS = /\b(close to|almost|nearly|near|just short of)( at| to| reached| hit)? (your |the )?(step |daily )?goal\b|\b(hit|reached|met) your step goal\b/i;
 const WATER_GOOD_WORDS = /\b(water|hydration|drinking) (was|is|stayed|looks|looked) (on track|good|fine|enough)\b|\b(plenty of|enough) water\b|\bwell hydrated\b/i;
 // Labels that mean "nothing to measure", and the pillars they may not be given an amount for.
@@ -201,6 +204,12 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
     const band = categories[key];
     if (INTAKE_UNDER.has(band) && intakeGood(word).test(all)) problems.push(`${word.replace('?', '')} is still well under the goal, so never call it on track, enough or met`);
     if (band === 'over_goal' && amountSaid(word).test(all) && /\b(low|under|short|little|less)\b/i.test(all)) problems.push(`${word.replace('?', '')} went over the goal, so never call it low or short`);
+  }
+  // Calories at, near or over the goal: never send them to eat more (1 Dec:
+  // "after your next meal" with the day's calories already done).
+  const kcal = categories.caloriesVsGoal ?? categories.calories;
+  if (['close_to_goal', 'on_track', 'over_goal'].includes(kcal) && EAT_MORE_WORDS.test(all)) {
+    problems.push('calories are already at or near the goal, so never suggest another meal, a snack or eating more; suggest water, a walk or sleep instead');
   }
   const water = categories.waterVsGoal ?? categories.water;
   if (['not_started', 'just_started', 'low'].includes(water) && WATER_GOOD_WORDS.test(all)) {

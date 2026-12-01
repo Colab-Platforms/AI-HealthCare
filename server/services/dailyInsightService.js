@@ -1318,6 +1318,19 @@ async function findStaleInsights(userId, cachedInsights) {
  * prompt version changed, so most opens cost no LLM call. Overall first (the
  * home screen card). Never throws; returns what happened per type.
  */
+// The plain label-built card, only if it passes every check the LLM text must.
+function safeFallback(insightType, labels, profile) {
+  const plain = require('./insightFallback').fallbackInsight(insightType, labels);
+  if (!plain) return null;
+  const dayIsOver = !isLiveDay(labels.dayStatus) && !OWN_SOURCE_TYPES.has(insightType);
+  const problems = [
+    ...findTextProblems(plain, { dayIsOver }),
+    ...findLabelProblems(plain, labels, insightType, { liveBeforeEvening: !dayIsOver && !OWN_SOURCE_TYPES.has(insightType) && istHour() < 16 }),
+    ...findSafetyProblems(plain, profile?.foodFacts),
+  ];
+  return problems.length ? null : plain;
+}
+
 const TODAY_ORDER = ['overall', 'sleep', 'recovery', 'fitness', 'nutrition', 'hydration', 'smoking', 'alcohol'];
 async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
   const result = {};
@@ -1330,8 +1343,9 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
     for (const insightType of TODAY_ORDER) {
       const card = byType.get(insightType);
       let freshLabels = null;
+      let data = null;
       try {
-        const data = await collectDataForType(insightType, userId, today, { user, profile, overallData });
+        data = await collectDataForType(insightType, userId, today, { user, profile, overallData });
         const hasData = OWN_SOURCE_TYPES.has(insightType) ? data != null : (data != null && hasInsightData(insightType, overallData));
         if (!hasData) {
           // The data behind an existing card is gone (water set back to 0, a
@@ -1355,6 +1369,15 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
       } catch (err) {
         console.error(`[DailyInsight] today ${insightType} failed for user ${userId}:`, err.message);
         result[insightType] = `failed: ${err.message}`;
+        // The LLM text failed every check: write the plain card from the labels
+        // instead, if it passes the same checks, so the card is never missing.
+        const plain = freshLabels && data ? safeFallback(insightType, freshLabels, profile) : null;
+        if (plain) {
+          await saveDailyInsight({ userId, insightDate: today, sourceDate: today, insightType, data, composed: { ...plain, categories: freshLabels, model: 'rule_fallback' } })
+            .then(() => { result[insightType] = 'fallback'; })
+            .catch(() => {});
+          if (result[insightType] === 'fallback') continue;
+        }
         // No new text: keep the old card only if it is still true. It is not
         // when it was written for other labels, or its text breaks a rule
         // against today's labels ("no meals logged" after a meal): better no

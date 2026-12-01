@@ -56,7 +56,12 @@ function goalInputs(profile, now = new Date()) {
     if (!profile) return null;
     const g = profile.goals || {};
     const muscle = (g.fitnessFocus || []).includes('muscle');
-    const goalType = goalTypeOf(g.weightDirection, muscle);
+    // No weight goal chosen yet: the calories to keep the current weight (1 Dec),
+    // so every screen and insight has the same target instead of its own
+    // default (2100 / 2000 / 1800 / none). Marked isDefault; the user's own
+    // goal replaces it the moment one is set.
+    const isDefault = !g.weightDirection;
+    const goalType = goalTypeOf(g.weightDirection || 'maintain', muscle);
     if (!goalType) return null;
 
     const age = positive(ageFrom(profile.basic, now));
@@ -67,6 +72,7 @@ function goalInputs(profile, now = new Date()) {
 
     return {
         muscle,
+        isDefault,
         fields: {
             goalType,
             currentWeight,
@@ -120,6 +126,7 @@ function computeTargets(profile, now = new Date()) {
         fiber: r(macros.fiber),
         weeklyRateKg: Number.isFinite(draft.weeklyRateKg) ? draft.weeklyRateKg : 0,
         calorieSource: manual ? 'manual' : 'auto',
+        ...(input.isDefault ? { isDefault: true } : {}),
         computedAt: now,
     };
 }

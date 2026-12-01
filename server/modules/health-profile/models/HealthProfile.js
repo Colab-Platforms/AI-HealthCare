@@ -228,6 +228,7 @@ const healthProfileSchema = new mongoose.Schema({
         fiber: Number,
         weeklyRateKg: Number,           // pace actually used, after the safety cap
         calorieSource: { type: String, enum: ['auto', 'manual'] },
+        isDefault: Boolean,             // no goal chosen yet: calories to keep the current weight
         computedAt: Date,
     },
 

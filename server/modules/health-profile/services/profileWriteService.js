@@ -551,7 +551,18 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
         });
     }
 
-    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy };
+    // Recalculates `targets` without any other change (a formula / default
+    // change, e.g. the "maintain" default of 1 Dec). Same write path: version
+    // bump, history entry (not undoable), copies + today's summary after commit.
+    async function recalculateTargets(userId, { source = 'migration', session } = {}) {
+        return write(userId, { source, session }, async (profile, ctx) => {
+            const next = computeTargets(profile, ctx.now);
+            if (sameTargets(profile.targets, next)) return { changes: [] };
+            return { changes: [{ field: 'targets', action: 'recalculate', oldValue: clone(profile.targets), newValue: clone(next) }] };
+        });
+    }
+
+    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy, recalculateTargets };
 }
 
 // Sections whose change can move a goal number.

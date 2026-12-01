@@ -213,7 +213,7 @@ test('bridge: never throws (unknown user, bad legacy data, kill switch off)', as
 
     const res = await on.syncLegacyEdit(USER);
     assert.equal(res.synced, true);
-    assert.deepEqual(res.sections, ['body']);
+    assert.deepEqual(res.sections, ['body', 'targets']);
 });
 
 // 26 Nov, HEALTH_PROFILE_ONLY=true: the User document holds no health keys.

@@ -83,7 +83,12 @@ test('manual calories win, macros follow them, source says manual', () => {
 });
 
 test('nothing to calculate from -> null (no direction, or body facts missing)', () => {
-    assert.equal(computeTargets(base({ primary: ['Better Sleep'] }), NOW), null);
+    // no goal chosen yet: maintenance calories, marked as the default (1 Dec)
+    const dflt = computeTargets(base({ primary: ['Better Sleep'] }), NOW);
+    assert.equal(dflt.goalType, 'maintain');
+    assert.equal(dflt.isDefault, true);
+    assert.equal(dflt.calories, computeTargets(base({ weightDirection: 'maintain' }), NOW).calories);
+    assert.equal(computeTargets(base({ weightDirection: 'maintain' }), NOW).isDefault, undefined);
     assert.equal(computeTargets(base({ weightDirection: 'lose' }, { body: { heightCm: 176 } }), NOW), null);
     assert.equal(computeTargets({ goals: { weightDirection: 'gain' } }, NOW), null);
     assert.equal(computeTargets(null, NOW), null);
@@ -149,7 +154,8 @@ test('adding diabetes changes the macro split; removing the goal clears targets'
     assert.notEqual(profile().targets.carbs, carbs);
 
     await svc.updateSection(USER, 'goals', { weightDirection: null }, { source: 'manual' });
-    assert.equal(profile().targets, undefined);
+    assert.equal(profile().targets.isDefault, true); // goal removed: back to the maintenance default
+    assert.equal(profile().targets.goalType, 'maintain');
 });
 
 test('clients cannot write targets: not a section, not a goals field', async () => {
@@ -172,7 +178,7 @@ test('all daily targets live in goals: steps, sleep, water, weekly fitness', asy
     await svc.updateSection(USER, 'goals', { stepsPerDay: 9000, sleepHoursPerNight: 8, waterMlPerDay: 3000, weeklyActiveMinutes: 150, weeklyDistanceKm: 10 }, { source: 'manual' });
     const g = profile().goals;
     assert.deepEqual([g.stepsPerDay, g.sleepHoursPerNight, g.waterMlPerDay, g.weeklyActiveMinutes, g.weeklyDistanceKm], [9000, 8, 3000, 150, 10]);
-    assert.equal(profile().targets, undefined); // no weight direction yet: nothing to calculate
+    assert.equal(profile().targets.isDefault, true); // no weight direction yet: maintenance default
 });
 
 test('a calculator error never blocks the edit (targets kept, edit saved)', async () => {
