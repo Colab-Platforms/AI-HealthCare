@@ -14,6 +14,7 @@ const MODEL_PRICING = {
     'claude-sonnet-5-5':       { input: 2.00,  output: 10.00, cacheRead: 0.10,  cacheWrite: 2.50 },
     'claude-haiku-5-5':        { input: 0.10,  output: 0.50,  cacheRead: 0.01,  cacheWrite: 0.125 },
     // OpenRouter models — verify against https://openrouter.ai/models before relying on cost totals
+    'google/gemini-3-flash-preview': { input: 0.50, output: 3.00, cacheRead: 0.125, cacheWrite: 0 },
     'google/gemini-2.5-flash':      { input: 0.30, output: 2.50, cacheRead: 0.075, cacheWrite: 0 },
     'google/gemini-2.5-flash-lite': { input: 0.10, output: 0.40, cacheRead: 0.025, cacheWrite: 0 },
     // Insight model chain. Before these were listed, every call fell through
