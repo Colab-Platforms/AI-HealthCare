@@ -9,6 +9,11 @@ const Food = require('../models/Food');
 const { uploadImage } = require('../services/cloudinary');
 const QuickFoodCheck = require('../models/QuickFoodCheck');
 
+// Warnings read the user's health facts from HealthProfile (the one store).
+const loadHealthProfile = (userId) => require('../modules/health-profile/models/HealthProfile')
+  .findOne({ user: userId }).select('allergies intolerances conditions medications diet diabetes').lean()
+  .catch((err) => { console.error('[foods] HealthProfile read failed:', err.message); return null; });
+
 const MAX_QUERY_LENGTH = 100;
 const MAX_LIMIT = 20;
 const MAX_ITEMS = 10;
@@ -68,7 +73,7 @@ exports.resolve = async (req, res) => {
       estGrams: it.estGrams != null ? Math.round(Number(it.estGrams)) : null,
       foodId: it.foodId ? String(it.foodId) : undefined,
     }));
-    const { createdFoodIds, ...data } = await resolveMeal({ items, user: req.user });
+    const { createdFoodIds, ...data } = await resolveMeal({ items, user: req.user, healthProfile: await loadHealthProfile(req.user._id) });
     return res.json({ success: true, data });
   } catch (error) {
     console.error('[foods/resolve] failed:', error);
@@ -102,7 +107,7 @@ exports.handleDbQuickCheck = async (req, res, { imageInputs, foodDescription, ad
     // 2. Match, nutrition, warnings.
     const [cloudinaryUrls, { createdFoodIds, ...result }] = await Promise.all([
       uploads,
-      resolveMeal({ items, user: req.user, aiFallback: makeAiFallback({ userId }) }),
+      loadHealthProfile(userId).then((healthProfile) => resolveMeal({ items, user: req.user, healthProfile, aiFallback: makeAiFallback({ userId }) })),
     ]);
     if (!result.dishes.length) {
       return res.status(422).json({ success: false, message: 'Could not work out the nutrition for this meal', error: 'UNRESOLVED_FOOD', unresolved: result.unresolved });
@@ -117,7 +122,7 @@ exports.handleDbQuickCheck = async (req, res, { imageInputs, foodDescription, ad
     const scanType = imageInputs.length > 1 ? 'multi_image' : (imageInputs.length === 1 ? 'image' : 'text');
     // Health-profile check before eating (allergy / diet / medicine-food); runs alongside the save.
     const guardPromise = require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkMeal(req.user, {
-      dishes: result.dishes.map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g) })),
+      dishes: result.dishes.map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g), allergens: d.allergens, dietType: d.dietType, tags: d.tags })),
       totals: { sugar: result.nutrition?.sugar, sodium: result.nutrition?.sodium, protein: result.protein },
     }, { mode: 'precheck' });
     const foodCheck = await QuickFoodCheck.create({

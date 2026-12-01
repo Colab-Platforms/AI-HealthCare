@@ -156,10 +156,10 @@ test('resolve: unmatched item goes to the AI fallback; without one it is reporte
   assert.equal(dish.quantity, '6 pieces (150 g)');
   assert.equal(dish.nutrition.calories, 210); // 140 kcal/100 g × 150 g
   assert.deepEqual(data.createdFoodIds, ['THF-A00001']);
-  // AI foods now carry diet type and allergens, so every warning rule applies (the gap the live test found)
+  // AI foods carry diet type and allergens; the dish passes them on for the profile check
+  // (profileAlerts: allergy, diet). Meal warnings are the numbers only.
+  assert.deepEqual([dish.dietType, dish.allergens], ['non_vegetarian', ['fish', 'soy']]);
   assert.deepEqual(data.warnings, [
-    'May contain fish (Sushi) — you listed a fish allergy.',
-    'Sushi contains meat or fish — you follow a vegetarian diet.',
     'You have high blood pressure — this meal has ~1,050 mg sodium, about 46% of your daily limit.',
   ]);
 });

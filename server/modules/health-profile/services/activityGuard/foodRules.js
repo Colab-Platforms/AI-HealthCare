@@ -89,10 +89,17 @@ function analyzeDish(dish) {
     }
     // Eggless / vegan dishes say so in their name: don't flag egg / dairy then.
     if (/\beggless\b/i.test(name)) allergens.delete('egg');
+    // Food DB facts, when the dish came from it (scan): its allergens add to the
+    // name's, and its diet type wins over a guess from the name.
+    for (const a of dish?.allergens || []) if (ALLERGEN_LABEL[a]) allergens.add(a);
+    const tags = new Set(dish?.tags || []);
     const types = all.map((t) => dietTypeFromName(t, '', allergensFromName(t)));
-    const dietType = types.includes('non_vegetarian') ? 'non_vegetarian' : (allergens.has('egg') ? 'eggetarian' : 'vegetarian');
-    return { name: name || 'this dish', hay, allergens, dietType };
+    const guessed = types.includes('non_vegetarian') ? 'non_vegetarian' : (allergens.has('egg') ? 'eggetarian' : 'vegetarian');
+    return { name: name || 'this dish', hay, allergens, dietType: DB_DIET[dish?.dietType] || guessed, tags };
 }
+
+// Food DB diet types -> the ones checked here (a vegan dish is a vegetarian one without dairy).
+const DB_DIET = { vegan: 'vegetarian', vegetarian: 'vegetarian', eggetarian: 'eggetarian', non_vegetarian: 'non_vegetarian' };
 
 const DIET_OK = {
     vegetarian: (t, a) => t === 'vegetarian' && !a.has('egg'),
@@ -120,7 +127,9 @@ function dishViolations(dishOrAnalysis, facts) {
     const ok = facts.diet && DIET_OK[facts.diet];
     if (ok && !ok(x.dietType, x.allergens)) out.push({ code: 'meal_diet_clash', level: 'caution', detail: { dish: x.name, diet: facts.diet } });
     if (facts.diet === 'jain') {
-        const hit = JAIN_AVOID.find((w) => hasWord(x.hay, w));
+        const hit = JAIN_AVOID.find((w) => hasWord(x.hay, w))
+            || (x.tags && x.tags.has('contains_onion_garlic') ? 'onion or garlic' : null)
+            || (x.tags && x.tags.has('contains_root_veg') ? 'root vegetables' : null);
         if (hit) out.push({ code: 'meal_jain', level: 'caution', detail: { dish: x.name, what: hit } });
     }
     for (const term of facts.restrictions) {

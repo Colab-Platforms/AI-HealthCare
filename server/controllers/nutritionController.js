@@ -2339,7 +2339,7 @@ exports.quickFoodCheck = async (req, res) => {
     // Health-profile check before eating (allergy / diet / medicine-food), every tier.
     const scanGuard = await require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkMeal(req.user, {
       dishes: (foodCheck.dishes && foodCheck.dishes.length ? foodCheck.dishes : [{ name: foodCheck.foodName }])
-        .map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g) })),
+        .map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g), allergens: d.allergens })),
       totals: { sugar: nutrition?.sugar, sodium: nutrition?.sodium, protein: nutrition?.protein },
     }, { mode: 'precheck' });
 
