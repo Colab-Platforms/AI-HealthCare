@@ -161,16 +161,16 @@ const translateAnalysisToHindi = (analysis) => {
 // Translate using Anthropic Direct API for more accurate translation
 const translateWithAI = async (text, targetLanguage = 'hi') => {
   try {
+    const anthropicClient = require('../utils/anthropicClient');
     const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey || !apiKey.startsWith('sk-ant')) {
+    if (!anthropicClient.viaOpenRouter() && (!apiKey || !apiKey.startsWith('sk-ant'))) {
       console.log('[TRANSLATION] Anthropic API key not available, using local translation');
       return targetLanguage === 'hi' ? translateToHindi(text) : text;
     }
 
     const AI_MODEL = 'claude-sonnet-4-6';
     const startTime = Date.now();
-    const response = await axios.post(
-      'https://api.anthropic.com/v1/messages',
+    const response = await anthropicClient.postMessages(
       {
         model: AI_MODEL,
         system: `You are a medical translator. Translate the following medical text to ${targetLanguage === 'hi' ? 'Hindi' : 'English'} in simple, easy-to-understand language. Keep medical terms accurate. Return ONLY the translated text, nothing else.`,
@@ -178,14 +178,7 @@ const translateWithAI = async (text, targetLanguage = 'hi') => {
         temperature: 0.3,
         max_tokens: 1000
       },
-      {
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'Content-Type': 'application/json'
-        },
-        timeout: 20000
-      }
+      { timeout: 20000 }
     );
 
     if (response.data && response.data.content && response.data.content[0]) {

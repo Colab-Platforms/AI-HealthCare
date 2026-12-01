@@ -67,22 +67,14 @@ const extractFoodSafetyInfo = async (newsResults) => {
   try {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     const startTime = Date.now();
-    const response = await axios.post(
-      ANTHROPIC_API_URL,
+    const response = await require('../utils/anthropicClient').postMessages(
       {
         model: CLAUDE_MODEL,
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 2000,
         temperature: 0
       },
-      {
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'Content-Type': 'application/json'
-        },
-        timeout: 60000
-      }
+      { timeout: 60000 }
     );
 
     const usage = response.data?.usage || {};
