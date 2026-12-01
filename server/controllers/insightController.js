@@ -12,7 +12,7 @@ const {
   shiftDateKey,
 } = require('../services/dailyInsightService');
 
-const { scheduleInsightRefresh, runTodayRefresh } = require('../services/insightRefreshQueue');
+const { scheduleInsightRefresh, runTodayRefresh, isRefreshPending } = require('../services/insightRefreshQueue');
 
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -63,8 +63,12 @@ exports.getTodaysInsights = async (req, res) => {
       basedOn: insightDate, // today's data (was the day before until 1 Dec)
       insights,
       // Empty is a normal state, not an error: nothing synced or logged yet
-      // today, or today's cards are being written (they come on the next open).
+      // today, or today's cards are being written.
       hasInsights: insights.length > 0,
+      // true = new data came in and a card is being rewritten right now: call
+      // this again in ~3 s (until false, at most ~30 s). Each card carries its
+      // updatedAt, so the app can tell a new card from the old one.
+      refreshing: await isRefreshPending(req.user._id),
     });
 
     triggerBackgroundRefresh(req.user._id);

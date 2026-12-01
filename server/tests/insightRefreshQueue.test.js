@@ -138,3 +138,17 @@ test('triggerInsightRefresh: schedules for today, never for a past-day edit', as
         queue.scheduleInsightRefresh = orig;
     }
 });
+
+// ── "refreshing" flag for the app ──────────────────────────────────────────
+
+test('refreshing: set by a data write, cleared when the worker finishes; an app open never sets it', async () => {
+    const id = '6abb647c545942b9e31f8a99';
+    const runLocal = () => {};
+    assert.equal(await queue.isRefreshPending(id, null), false);
+    await scheduleInsightRefresh(id, { client: null, url: null, runLocal, redis: null, reason: 'open' });
+    assert.equal(await queue.isRefreshPending(id, null), false); // polling must not keep itself alive
+    await scheduleInsightRefresh(id, { client: null, url: null, runLocal, redis: null });
+    assert.equal(await queue.isRefreshPending(id, null), true);
+    await runTodayRefresh(id, { refresh: async () => ({}), redis: null });
+    assert.equal(await queue.isRefreshPending(id, null), false);
+});

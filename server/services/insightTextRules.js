@@ -94,7 +94,10 @@ function autoFix(parsed) {
 const LOW_STEPS = new Set(['not_started', 'just_started', 'low']);
 const STEPS_NEAR = new Set(['close_to_goal', 'goal_met']);
 const MEALS_NOT_LOGGED_WORDS = /\b(meals?|food|nutrition)( and \w+)? (are|is|were|was|have|has)( still)? not (been )?(logged|recorded|tracked)\b|\bno meals?\b|\b(log|add) your first meal\b|\bnothing (logged|eaten)\b/i;
-const GOALS_LOGGED_WORDS = /\bgoals?\b[^.;]{0,15}\b(aren't|are not|isn't|is not|haven't been|has not been|not) (yet )?(logged|tracked|recorded)\b|\blog (your|the) (\w+ )?goals?\b/i;
+const SLEEP_SHORT_WORDS = /\b(less|short|shorter|below|under|not quite|didn't quite|fell)\b[^.;]{0,25}\b(sleep|goal|target|night)\b|\b(sleep|night)\b[^.;]{0,25}\b(short|less|below|under)\b|\bless sleep\b/i;
+const INTAKE_UNDER = new Set(['just_started', 'low', 'about_half']);
+const intakeGood = (word) => new RegExp(`\\b(${word})\\b[^.,;]{0,25}\\b(on track|enough|met|hit|reached|right on)\\b|\\b(hit|met|reached) your (${word}) goal\\b`, 'i');
+const GOALS_LOGGED_WORDS =/\bgoals?\b[^.;]{0,15}\b(aren't|are not|isn't|is not|haven't been|has not been|not) (yet )?(logged|tracked|recorded)\b|\blog (your|the) (\w+ )?goals?\b/i;
 const SLEEP_LOW_WORDS = /\bsleep\b[^.,;]{0,20}\b(low|poor|bad)\b|\b(low|poor|bad) sleep\b/i;
 const STEPS_FAR_WORDS = /\b(well short|far (from|off|below)|barely moved|very low|steps (were|stayed|are|remained) (low|short))\b/i;
 const STEPS_CLOSE_WORDS = /\b(close to|almost|nearly|near|just short of)( at| to| reached| hit)? (your |the )?(step |daily )?goal\b|\b(hit|reached|met) your step goal\b/i;
@@ -193,6 +196,12 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
   if (LOW_STEPS.has(steps) && STEPS_CLOSE_WORDS.test(all)) {
     problems.push('steps were well short of the goal, so never say they were close to or near the goal');
   }
+  // Calories / protein stay in their band too (1 Dec: same steps as water).
+  for (const [key, word] of [['caloriesVsGoal', 'calories?'], ['calories', 'calories?'], ['proteinVsGoal', 'protein'], ['protein', 'protein']]) {
+    const band = categories[key];
+    if (INTAKE_UNDER.has(band) && intakeGood(word).test(all)) problems.push(`${word.replace('?', '')} is still well under the goal, so never call it on track, enough or met`);
+    if (band === 'over_goal' && amountSaid(word).test(all) && /\b(low|under|short|little|less)\b/i.test(all)) problems.push(`${word.replace('?', '')} went over the goal, so never call it low or short`);
+  }
   const water = categories.waterVsGoal ?? categories.water;
   if (['not_started', 'just_started', 'low'].includes(water) && WATER_GOOD_WORDS.test(all)) {
     problems.push('water was well short of the goal, so never call it on track or enough');
@@ -208,6 +217,14 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
   // Goals are set, not logged ("your calorie, protein and water goals aren't logged yet", staging 1 Dec).
   if (GOALS_LOGGED_WORDS.test(all)) {
     problems.push('goals are not logged, meals and water are: say what was not logged (meals, water), never that a goal was not logged');
+  }
+  // A night counted as within the goal (incl. a few minutes short with a good /
+  // excellent score) is never called short or less (staging 1 Dec: score 99,
+  // "you got slightly less sleep than your goal").
+  const nightOk = (insightType === 'sleep' && ['within', 'above'].includes(categories.lastNightVsGoal))
+    || (insightType === 'overall' && categories.sleepVsGoal === 'within');
+  if (nightOk && SLEEP_SHORT_WORDS.test(all)) {
+    problems.push('sleep was within the goal (its score is good), so never say it was short, less or below the goal');
   }
   // A night only slightly short of the goal is not "low" sleep.
   if ([categories.sleepShortBy, categories.shortBy].includes('slightly_short') && SLEEP_LOW_WORDS.test(all)) {

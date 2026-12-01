@@ -84,7 +84,8 @@ test('overall: the link says personal_pattern only when the user\'s own history 
 
 test('overall: a slightly short night is not enough to blame recovery on sleep', () => {
   const c = buildCategories('overall', day({ sleepMinutes: 465, recovery: { recoveryScore: 35 } }));
-  assert.strictEqual(c.sleepShortBy, 'slightly_short');
+  // slightly short (or, with a good sleep score, counted as within since 1 Dec): never the cause
+  assert.ok([undefined, 'slightly_short'].includes(c.sleepShortBy));
   assert.notStrictEqual(c.link, 'sleep_recovery');
 });
 
@@ -126,9 +127,16 @@ test('overall: a high score with pillars missing is incomplete, not a reward', (
   assert.strictEqual(c.tier, 'incomplete_data');
 });
 
-test('overall: a short night is never labelled excellent sleep', () => {
-  const c = buildCategories('overall', day({ sleepMinutes: 450, scoreComponents: { sleep: 96, activity: 60, nutrition: 70 } }));
+test('overall: a meaningfully short night is never labelled excellent sleep', () => {
+  const c = buildCategories('overall', day({ sleepMinutes: 400, scoreComponents: { sleep: 96, activity: 60, nutrition: 70 } }));
+  assert.strictEqual(c.sleepVsGoal, 'below');
   assert.strictEqual(c.sleep, 'good');
+});
+
+test('overall: a few minutes short with an excellent sleep score counts as within (1 Dec)', () => {
+  const c = buildCategories('overall', day({ sleepMinutes: 450, scoreComponents: { sleep: 96, activity: 60, nutrition: 70 } }));
+  assert.strictEqual(c.sleepVsGoal, 'within');
+  assert.strictEqual(c.sleep, 'excellent');
 });
 
 test('overall: while the day is in progress only last night can be linked', () => {

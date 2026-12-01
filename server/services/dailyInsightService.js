@@ -714,7 +714,7 @@ const INSIGHT_LLM_TIMEOUT_MS = 15000;
 
 // Bump whenever the prompts change meaningfully: a cached insight written
 // under an older version is regenerated once, even if its labels are equal.
-const INSIGHT_PROMPT_VERSION = 8; // 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check
+const INSIGHT_PROMPT_VERSION = 10; // 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
 
 // A finished insight that names a food this user must not eat (allergy,
 // celiac, diet type, Jain, intolerance, restriction) goes back for a rewrite,
@@ -933,14 +933,18 @@ async function collectDataForType(insightType, userId, sourceDate, { user, profi
   const streak = () => countRewardStreak(userId, sourceDate, insightType).catch(() => 0);
   if (insightType === 'sleep') {
     const sleepGoalHours = user?.profile?.lifestyle?.sleepGoalHours;
-    const [analysis, rewardStreakBefore] = await Promise.all([
+    const [analysis, rewardStreakBefore, dayScore] = await Promise.all([
       getSleepClinicalAnalysis(userId, { age: profile.age, sleepGoalHours, asOfDate: sourceDate }),
       streak(),
+      // The sleep score the app shows (Sleep ring / home card): the card's
+      // mood follows its band (1 Dec), so the text never contradicts the number.
+      DailyHealthScore.findOne({ userId, date: sourceDate }).select('components.sleep').lean().catch(() => null),
     ]);
     // lastNight is the latest session in a 14-day window, not necessarily
     // this date's — without this check a user with no sleep that day got
     // an old night described as "last night" (121 users in one night's run).
-    return analysis.lastNight?.date === sourceDate ? { date: sourceDate, ...analysis, rewardStreakBefore } : null;
+    const sleepScore = Number.isFinite(dayScore?.components?.sleep) ? dayScore.components.sleep : null;
+    return analysis.lastNight?.date === sourceDate ? { date: sourceDate, ...analysis, sleepScore, rewardStreakBefore } : null;
   }
   if (insightType === 'recovery') {
     // Last night's sleep, so a low recovery can be put down to a short night

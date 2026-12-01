@@ -72,3 +72,50 @@ test('goals are set, not logged: "your calorie, protein and water goals aren\'t 
     assert.deepEqual(problems(good, cats, 'nutrition'), []);
     assert.deepEqual(problems(t('You are close to your step goal. Try a short walk after lunch.'), { stepsVsGoal: 'close_to_goal' }, 'fitness'), []);
 });
+
+test('calories / protein bands move in 25 % steps; the old groups keep their meaning', () => {
+    const { buildCategories } = require('../services/insightCategories');
+    const at = (kcal) => buildCategories('nutrition', {
+        isPartialDay: true, beforeNoon: false, meals: [{}, {}], calories: kcal, calorieGoal: 1800, protein: 0, proteinGoal: 100, waterGlasses: 0, waterGoalMl: 2000,
+    }).caloriesVsGoal;
+    assert.deepEqual([400, 800, 1200, 1500, 1797, 2000, 2200].map(at),
+        ['just_started', 'low', 'about_half', 'close_to_goal', 'close_to_goal', 'on_track', 'over_goal']);
+    const one = buildCategories('nutrition', { isPartialDay: true, meals: [{}], calories: 400, calorieGoal: 1800, waterGoalMl: 2000 });
+    assert.equal(one.caloriesVsGoal, 'not_enough_meals_logged'); // one meal: no amount yet
+});
+
+test('calorie text stays in its band: well under is never on track', () => {
+    assert.ok(problems(t('Your calories are on track so far. Add a snack.'), { caloriesVsGoal: 'low' }, 'nutrition').length);
+    assert.ok(problems(t('You hit your protein goal. Keep it up with dal.'), { proteinVsGoal: 'about_half' }, 'nutrition').length);
+    assert.deepEqual(problems(t('Calories are about halfway for the day. Add a balanced lunch.'), { caloriesVsGoal: 'about_half' }, 'nutrition'), []);
+    assert.deepEqual(problems(t('Calories are right on track. Keep dinner light.'), { caloriesVsGoal: 'close_to_goal' }, 'nutrition'), []);
+});
+
+test('sleep follows the sleep score band: 7h44 of 8h with score 99 is a good night, not "less sleep" (Abhiraj 1 Dec)', () => {
+    const { buildCategories } = require('../services/insightCategories');
+    const night = { date: '2026-12-01', hours: 7.7, vsIdeal: 'below', shortfallMinutesToMin: 15, qualityScore: 96, efficiencyStatus: 'good' };
+    const good = buildCategories('sleep', { lastNight: night, sleepScore: 99 });
+    assert.equal(good.lastNightVsGoal, 'within');
+    assert.equal(good.shortBy, null);
+    assert.equal(good.sleepScore, 'excellent');
+    assert.equal(good.tier, 'reward');
+    // the staging text is rejected, a fitting one passes
+    assert.ok(problems(t('You got slightly less sleep than your goal last night, but the sleep you had was excellent. Try going to bed a little earlier tonight.', 'slightly under'), good, 'sleep').length);
+    assert.deepEqual(problems(t('That was a deep, restful night. Keep the same bedtime tonight to repeat it.', 'A restful night'), good, 'sleep'), []);
+
+    // well short, or a low score: still a night to improve, said as it is
+    const short = buildCategories('sleep', { lastNight: { ...night, hours: 6, shortfallMinutesToMin: 120 }, sleepScore: 60 });
+    assert.equal(short.lastNightVsGoal, 'below');
+    assert.equal(short.shortBy, 'well_short');
+    assert.notEqual(short.tier, 'reward');
+    const lowScore = buildCategories('sleep', { lastNight: night, sleepScore: 55 });
+    assert.equal(lowScore.lastNightVsGoal, 'below');
+});
+
+test('overall uses the same sleep rule: a few minutes short with an excellent score is within', () => {
+    const { buildCategories } = require('../services/insightCategories');
+    const c = buildCategories('overall', { sleepMinutes: 464, sleepGoalHours: 8, scoreComponents: { sleep: 99 }, isPartialDay: true, meals: [] });
+    assert.equal(c.sleepVsGoal, 'within');
+    assert.equal(c.sleep, 'excellent');
+    assert.equal(c.sleepShortBy, undefined);
+});

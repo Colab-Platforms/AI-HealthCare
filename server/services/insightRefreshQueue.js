@@ -73,6 +73,38 @@ async function takeDirty(key, redis) {
     return had;
 }
 
+// "A refresh is queued or running" for this user, so GET /insights/today can
+// tell the app to poll a few seconds more (`refreshing: true`) instead of the
+// user reopening screens. Set on schedule, cleared when the worker finishes;
+// the TTL clears it if a job is lost.
+const PENDING_MS = 60 * 1000;
+const localPending = new Map(); // key -> expiry (no Redis)
+const pendingKey = (id) => `pending:insight-today:${id}`;
+async function markPending(id, redis = redisClient()) {
+    try {
+        if (redis) await redis.set(pendingKey(id), '1', 'PX', PENDING_MS);
+        else localPending.set(pendingKey(id), Date.now() + PENDING_MS);
+    } catch { /* a missing flag only means the app does not poll */ }
+}
+async function clearPending(id, redis = redisClient()) {
+    try {
+        if (redis) await redis.del(pendingKey(id));
+        else localPending.delete(pendingKey(id));
+    } catch { /* expires on its own */ }
+}
+async function isRefreshPending(userId, redis = redisClient()) {
+    const key = pendingKey(String(userId));
+    try {
+        if (redis) return Boolean(await redis.exists(key));
+        const until = localPending.get(key);
+        if (until && until > Date.now()) return true;
+        localPending.delete(key);
+        return false;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * The worker. Never throws.
  * @returns {{ status: 'done'|'busy'|'error', rounds?: number, result?: object }}
@@ -109,6 +141,8 @@ async function runTodayRefresh(userId, {
         return { status: 'error', rounds };
     } finally {
         await release(lockKey, redis);
+        // Last round done (a write after this point sets it again).
+        await clearPending(id, redis);
     }
 }
 
@@ -124,9 +158,14 @@ async function scheduleInsightRefresh(userId, {
     url = workerUrl(),
     runLocal = (id) => setImmediate(() => { runTodayRefresh(id).catch(() => {}); }),
     logger = console,
+    redis = redisClient(),
+    // Only a data write tells the app to poll. The app-open safety net must
+    // not, or every poll would start a refresh and the polling never ends.
+    markAsPending = reason !== 'open',
 } = {}) {
     if (!userId) return 'skipped';
     const id = String(userId);
+    if (markAsPending) await markPending(id, redis);
     if (client && url) {
         try {
             await client.publishJSON({
@@ -145,4 +184,4 @@ async function scheduleInsightRefresh(userId, {
     return 'local';
 }
 
-module.exports = { scheduleInsightRefresh, runTodayRefresh, workerUrl, WORKER_PATH, MAX_ROUNDS };
+module.exports = { scheduleInsightRefresh, runTodayRefresh, isRefreshPending, workerUrl, WORKER_PATH, MAX_ROUNDS };
