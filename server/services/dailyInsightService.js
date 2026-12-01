@@ -714,7 +714,7 @@ const INSIGHT_LLM_TIMEOUT_MS = 15000;
 
 // Bump whenever the prompts change meaningfully: a cached insight written
 // under an older version is regenerated once, even if its labels are equal.
-const INSIGHT_PROMPT_VERSION = 7; // 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules
+const INSIGHT_PROMPT_VERSION = 8; // 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check
 
 // A finished insight that names a food this user must not eat (allergy,
 // celiac, diet type, Jain, intolerance, restriction) goes back for a rewrite,
@@ -1319,18 +1319,30 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
   const result = {};
   try {
     const cached = await DailyInsight.find({ userId, insightDate: today, sourceDate: today })
-      .select('insightType dataSnapshot.categories dataSnapshot.promptVersion').lean();
+      .select('insightType title description summary dataSnapshot.categories dataSnapshot.promptVersion').lean();
     const byType = new Map(cached.map((c) => [c.insightType, c]));
     const { user, profile } = await buildProfile(userId);
     const overallData = await collectOverallData(userId, today);
     for (const insightType of TODAY_ORDER) {
+      const card = byType.get(insightType);
+      let freshLabels = null;
       try {
         const data = await collectDataForType(insightType, userId, today, { user, profile, overallData });
         const hasData = OWN_SOURCE_TYPES.has(insightType) ? data != null : (data != null && hasInsightData(insightType, overallData));
-        if (!hasData) { result[insightType] = 'no_data'; continue; }
-        const card = byType.get(insightType);
+        if (!hasData) {
+          // The data behind an existing card is gone (water set back to 0, a
+          // meal deleted): the card would describe something no longer true.
+          if (card) {
+            await DailyInsight.deleteOne({ _id: card._id });
+            result[insightType] = 'removed';
+          } else {
+            result[insightType] = 'no_data';
+          }
+          continue;
+        }
+        freshLabels = buildCategories(insightType, data);
         if (card && card.dataSnapshot?.promptVersion === INSIGHT_PROMPT_VERSION
-          && sameCategories(buildCategories(insightType, data), card.dataSnapshot?.categories)) {
+          && sameCategories(freshLabels, card.dataSnapshot?.categories)) {
           result[insightType] = 'unchanged';
           continue;
         }
@@ -1339,6 +1351,18 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
       } catch (err) {
         console.error(`[DailyInsight] today ${insightType} failed for user ${userId}:`, err.message);
         result[insightType] = `failed: ${err.message}`;
+        // No new text: keep the old card only if it is still true. It is not
+        // when it was written for other labels, or its text breaks a rule
+        // against today's labels ("no meals logged" after a meal): better no
+        // card than a wrong one. The next write or open tries again.
+        const oldCardWrong = card && freshLabels && (
+          !sameCategories(freshLabels, card.dataSnapshot?.categories)
+          || findLabelProblems(card, freshLabels, insightType).length > 0
+          || findSafetyProblems(card, profile?.foodFacts).length > 0);
+        if (oldCardWrong) {
+          await DailyInsight.deleteOne({ _id: card._id }).catch(() => {});
+          result[insightType] += ' (old card removed: no longer true)';
+        }
       }
     }
   } catch (err) {

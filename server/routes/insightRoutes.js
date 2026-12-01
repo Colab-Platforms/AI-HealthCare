@@ -17,5 +17,7 @@ router.post('/generate', protect, admin, insightController.triggerGeneration);
 // once per user with data that day.
 router.post('/internal/final-dispatch', verifyQStash, insightController.dispatchFinalInsights);
 router.post('/internal/final-worker', verifyQStash, insightController.finalInsightWorker);
+// Today's cards follow new data (services/insightRefreshQueue), one call per user.
+router.post('/internal/refresh-today', verifyQStash, insightController.refreshTodayWorker);
 
 module.exports = router;

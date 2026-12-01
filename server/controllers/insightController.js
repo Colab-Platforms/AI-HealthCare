@@ -8,53 +8,35 @@ const {
   processUserDay,
   getUsersWithDataOn,
   hasFailures,
-  refreshTodayInsights,
   istDateKey,
   shiftDateKey,
 } = require('../services/dailyInsightService');
 
+const { scheduleInsightRefresh, runTodayRefresh } = require('../services/insightRefreshQueue');
+
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Today's cards, written from today's data, run AFTER the response is sent
-// (each new card is an LLM call, ~2.7 s; awaiting them in the request made
-// the dashboard hang). The user gets what exists instantly and the fresh
-// cards on the next open. 1 Dec: every type, from today's data only (it used
-// to start from last night's copy of the day before and refresh only sleep,
-// fitness and overall).
-async function refreshStaleInsights(userId, insightDate) {
-  await refreshTodayInsights(userId, { today: insightDate });
+// Today's cards are refreshed off the request (each new card is an LLM call,
+// ~2.7 s). 1 Dec: the same queue every log write uses (services/
+// insightRefreshQueue): one run per user at a time, no cooldown (a write in
+// the middle of a run triggers one more round), and only cards whose band
+// changed cost an LLM call. Opening the app is a safety net for a write whose
+// own trigger was lost.
+function triggerBackgroundRefresh(userId) {
+  scheduleInsightRefresh(userId, { reason: 'open' })
+    .catch((err) => console.error('getTodaysInsights background refresh error:', err.message));
 }
 
-// One refresh per user at a time, across Render/Vercel instances, and at
-// most one per cooldown window — the staleness check itself recomputes the
-// day's data, so it shouldn't rerun on every rapid reopen either. The lock
-// TTL covers a worst-case run; on completion it shrinks to the cooldown.
-const REFRESH_LOCK_TTL_MS = 5 * 60 * 1000;
-const REFRESH_COOLDOWN_MS = 2 * 60 * 1000;
-const localRefreshes = new Set();
-
-function triggerBackgroundRefresh(userId, insightDate) {
-  const key = `lock:insight-refresh:${userId}`;
-  (async () => {
-    const redis = getRedisClient();
-    if (redis) {
-      if (await redis.set(key, '1', 'NX', 'PX', REFRESH_LOCK_TTL_MS) !== 'OK') return;
-    } else if (localRefreshes.has(key)) {
-      return;
-    }
-    localRefreshes.add(key);
-    try {
-      await refreshStaleInsights(userId, insightDate);
-    } finally {
-      if (redis) {
-        localRefreshes.delete(key);
-        await redis.pexpire(key, REFRESH_COOLDOWN_MS).catch(() => {});
-      } else {
-        setTimeout(() => localRefreshes.delete(key), REFRESH_COOLDOWN_MS).unref();
-      }
-    }
-  })().catch((err) => console.error('getTodaysInsights background refresh error:', err.message));
-}
+// POST /api/insights/internal/refresh-today  (QStash, one call per user)
+// Body: { userId }. 500 only when the run itself failed, so QStash retries it.
+exports.refreshTodayWorker = async (req, res) => {
+  const { userId } = req.body || {};
+  if (!mongoose.isValidObjectId(userId)) {
+    return res.status(400).json({ success: false, message: 'userId is required' });
+  }
+  const outcome = await runTodayRefresh(userId);
+  res.status(outcome.status === 'error' ? 500 : 200).json({ success: outcome.status !== 'error', ...outcome });
+};
 
 // GET /api/insights/today
 // Today's cards, about today only: last night's sleep, this morning's
@@ -85,7 +67,7 @@ exports.getTodaysInsights = async (req, res) => {
       hasInsights: insights.length > 0,
     });
 
-    triggerBackgroundRefresh(req.user._id, insightDate);
+    triggerBackgroundRefresh(req.user._id);
   } catch (error) {
     console.error('getTodaysInsights error:', error.message);
     res.status(500).json({ success: false, message: 'Failed to fetch insights' });

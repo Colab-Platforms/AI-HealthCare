@@ -54,3 +54,21 @@ test('slightly short sleep is never "low" sleep (staging title "Sleep and steps 
     assert.ok(problems(t('Steps are just getting going. Try a short walk after lunch.', 'Sleep and steps low'), cats).some((x) => /slightly short/.test(x)));
     assert.deepEqual(problems(t('Sleep was a little short and steps are just getting going. Try a short walk after lunch.', 'A little short on sleep'), cats), []);
 });
+
+test('a meal was logged: "meals not logged / log your first meal" is caught (staging 1 Dec, Poha at 11:07)', () => {
+    const cats = { meals: 'one_meal', calories: 'not_enough_meals_logged', protein: 'not_enough_meals_logged', stepsVsGoal: 'just_started', water: 'not_started' };
+    const bad = t('Your sleep was good but still below your goal and steps are just started so far. Meals and water are not logged yet. Try a short walk after your next break and log your first meal.');
+    assert.ok(problems(bad, cats).some((x) => /meal was already logged/.test(x)));
+    const good = t('Sleep was a little short and steps are just getting going. You have logged your first meal, water is not logged yet. Add your next meal and try a short walk after lunch.');
+    assert.deepEqual(problems(good, cats), []);
+    assert.ok(problems(t('You logged your breakfast. Add lunch.'), { meals: 'none_logged' }).some((x) => /no meal was logged/.test(x)));
+});
+
+test('goals are set, not logged: "your calorie, protein and water goals aren\'t logged yet" is caught (staging 1 Dec)', () => {
+    const cats = { meals: 'two_meals', caloriesVsGoal: 'not_enough_meals_logged', proteinVsGoal: 'not_enough_meals_logged', waterVsGoal: 'not_logged' };
+    const bad = t("You've logged meals so far, which is a good start. Since your calorie, protein, and water goals aren't logged yet, try to log your next meal and drink some water this afternoon.");
+    assert.ok(problems(bad, cats, 'nutrition').some((x) => /goals are not logged/.test(x)));
+    const good = t("You've logged breakfast so far, which is a good start. Water isn't logged yet, so add your next meal and a glass of water this afternoon.");
+    assert.deepEqual(problems(good, cats, 'nutrition'), []);
+    assert.deepEqual(problems(t('You are close to your step goal. Try a short walk after lunch.'), { stepsVsGoal: 'close_to_goal' }, 'fitness'), []);
+});

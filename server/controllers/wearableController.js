@@ -1378,6 +1378,8 @@ exports.handleWebhook = async (req, res) => {
         );
         wearable.lastSyncedAt = new Date();
         await wearable.save();
+        // Device data in: today's insight cards follow it (1 Dec).
+        require('../utils/scoreRecompute').triggerInsightRefresh(wearable.user);
       }
     }
 

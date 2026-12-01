@@ -93,6 +93,8 @@ function autoFix(parsed) {
 
 const LOW_STEPS = new Set(['not_started', 'just_started', 'low']);
 const STEPS_NEAR = new Set(['close_to_goal', 'goal_met']);
+const MEALS_NOT_LOGGED_WORDS = /\b(meals?|food|nutrition)( and \w+)? (are|is|were|was|have|has)( still)? not (been )?(logged|recorded|tracked)\b|\bno meals?\b|\b(log|add) your first meal\b|\bnothing (logged|eaten)\b/i;
+const GOALS_LOGGED_WORDS = /\bgoals?\b[^.;]{0,15}\b(aren't|are not|isn't|is not|haven't been|has not been|not) (yet )?(logged|tracked|recorded)\b|\blog (your|the) (\w+ )?goals?\b/i;
 const SLEEP_LOW_WORDS = /\bsleep\b[^.,;]{0,20}\b(low|poor|bad)\b|\b(low|poor|bad) sleep\b/i;
 const STEPS_FAR_WORDS = /\b(well short|far (from|off|below)|barely moved|very low|steps (were|stayed|are|remained) (low|short))\b/i;
 const STEPS_CLOSE_WORDS = /\b(close to|almost|nearly|near|just short of)( at| to| reached| hit)? (your |the )?(step |daily )?goal\b|\b(hit|reached|met) your step goal\b/i;
@@ -194,6 +196,18 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
   const water = categories.waterVsGoal ?? categories.water;
   if (['not_started', 'just_started', 'low'].includes(water) && WATER_GOOD_WORDS.test(all)) {
     problems.push('water was well short of the goal, so never call it on track or enough');
+  }
+  // A meal WAS logged: never "no meals / not logged / log your first meal" (staging 1 Dec).
+  if (categories.meals && categories.meals !== 'none_logged' && MEALS_NOT_LOGGED_WORDS.test(all)) {
+    problems.push('a meal was already logged, so never say meals were not logged or ask for the first meal; ask for the next meal instead');
+  }
+  // Something logged for a pillar labelled not logged is equally wrong the other way round.
+  if (categories.meals === 'none_logged' && /\b(first|one) meal (logged|recorded)\b|\byou (logged|had|ate) (a |your )?(breakfast|lunch|dinner|meal)\b/i.test(all)) {
+    problems.push('no meal was logged, so never say a meal was logged or eaten');
+  }
+  // Goals are set, not logged ("your calorie, protein and water goals aren't logged yet", staging 1 Dec).
+  if (GOALS_LOGGED_WORDS.test(all)) {
+    problems.push('goals are not logged, meals and water are: say what was not logged (meals, water), never that a goal was not logged');
   }
   // A night only slightly short of the goal is not "low" sleep.
   if ([categories.sleepShortBy, categories.shortBy].includes('slightly_short') && SLEEP_LOW_WORDS.test(all)) {
