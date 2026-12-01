@@ -172,7 +172,8 @@ async function m1ProfileApi(u) {
 async function m2GoalsProfileApi(u) {
     const p0 = await hp(u.id);
     const w = p0.body.weightKg;
-    const safe = await profilePatch(u, 'goals', { weightDirection: 'gain', targetWeightKg: Math.round(w + 3), paceKgPerWeek: 0.1, fitnessFocus: ['muscle'] });
+    // typed calories always win over the formula: clear them so the formula checks below apply
+    const safe = await profilePatch(u, 'goals', { weightDirection: 'gain', targetWeightKg: Math.round(w + 3), paceKgPerWeek: 0.1, fitnessFocus: ['muscle'], calorieTargetManual: null });
     check('goal gain + muscle -> 200, targets muscle_gain', safe.status === 200 && safe.body?.profile?.targets?.goalType === 'muscle_gain', `${safe.status} ${JSON.stringify(safe.body?.profile?.targets || safe.body)}`);
     await targetsFollowFormula('after goal set', u);
 
@@ -365,6 +366,34 @@ async function m9Migration(u) {
     await everywhere('end of M9', u);
 }
 
+// Today's nutrition summary (nutrition screen, diet score, nightly insight)
+// follows a goal change at once, not only after the next food log.
+async function m12TodaySummaryGoal(u) {
+    const NutritionSummary = require('../models/NutritionSummary');
+    const day = new Date(new Date().toISOString().split('T')[0]);
+    const existed = await NutritionSummary.exists({ userId: oid(u.id), date: day });
+    await require('../controllers/nutritionController').updateDailySummaryInternal(u.id, day); // what a meal log does
+    const plan = await require('../models/PersonalizedDietPlan').findOne({ userId: oid(u.id), isActive: true, validUntil: { $gt: new Date() } })
+        .sort({ generatedAt: -1 }).select('nutritionGoals dailyCalorieTarget').lean();
+    const planKcal = plan?.nutritionGoals?.dailyCalorieTarget || plan?.dailyCalorieTarget || null;
+
+    const p0 = await hp(u.id);
+    const w = p0.body.weightKg;
+    const t0 = Date.now();
+    const r = await profilePatch(u, 'goals', { weightDirection: 'gain', targetWeightKg: Math.round(w + 3), paceKgPerWeek: 0.2, fitnessFocus: null, calorieTargetManual: null });
+    const ms = Date.now() - t0;
+    const p1 = await hp(u.id);
+    const s = await NutritionSummary.findOne({ userId: oid(u.id), date: day }).lean();
+    const want = planKcal || p1.targets?.calories;
+    check(`goal change -> today's summary goal = ${planKcal ? `active diet plan ${planKcal} (plan first, as before)` : `profile ${p1.targets?.calories}`} at once`,
+        r.status === 200 && s?.calorieGoal === want && (planKcal || s?.proteinGoal === p1.targets?.protein), JSON.stringify({ summary: [s?.calorieGoal, s?.proteinGoal], want, protein: p1.targets?.protein }));
+    info(`goal PATCH with the summary refresh took ${ms} ms`);
+    const before = s?.calorieGoal;
+    const calm = await profilePatch(u, 'basic', { city: `E2E Town ${RUN}` });
+    check('unrelated edit (city) leaves the summary goal as is', calm.status === 200 && (await NutritionSummary.findOne({ userId: oid(u.id), date: day }).lean())?.calorieGoal === before, '');
+    if (!existed) await NutritionSummary.deleteOne({ userId: oid(u.id), date: day }); // leave no row this test created
+}
+
 async function m10ActivityGuard(u, { expectAlert }) {
     const p = await hp(u.id);
     const r = await api('PUT', '/api/nutrition/goals', { token: u.token, body: {
@@ -486,6 +515,7 @@ const MODULES = [
     ['M6 Weekly fitness goal', m6WeeklyFitness],
     ['M7 Weight log', m7WeightLog],
     ['M11 Readers ignore old copies (step 6)', m11ReadersIndependent],
+    ['M12 Today summary follows the goal', m12TodaySummaryGoal],
 ];
 
 async function runModules(u, extra) {

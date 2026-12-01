@@ -141,4 +141,29 @@ async function projectGoals(userId, { profile, HealthProfile = require('../model
     }
 }
 
-module.exports = { projectGoals, projectHealthGoal, projectFitnessGoal, projectDailyGoals, goalsInProfile };
+// Today's NutritionSummary keeps a snapshot of the calorie / macro goal (the
+// nutrition screen, diet score and the nightly insight read it). It was only
+// recalculated on a food / workout log, so a goal changed mid-day showed the
+// old goal there until the next log while the dashboard showed the new one.
+// Recalculated here with the same function the logs use (same rules: an
+// active diet plan's targets still come first). Only when today's summary
+// already exists: no empty row for a user who logged nothing. Past days keep
+// the goal they had. Never throws.
+async function refreshTodaySummary(userId, {
+    NutritionSummary = require('../../../models/NutritionSummary'),
+    recompute = (id, day) => require('../../../controllers/nutritionController').updateDailySummaryInternal(id, day),
+    now = new Date(),
+    logger = console,
+} = {}) {
+    try {
+        const day = new Date(now.toISOString().split('T')[0]); // UTC midnight, as the summary is keyed
+        if (!(await NutritionSummary.exists({ userId: oid(userId), date: day }))) return false;
+        await recompute(String(userId), day);
+        return true;
+    } catch (err) {
+        logger.error(`[HealthProfile] today's nutrition summary not refreshed for user ${userId}: ${err.message}`);
+        return false;
+    }
+}
+
+module.exports = { projectGoals, projectHealthGoal, projectFitnessGoal, projectDailyGoals, refreshTodaySummary, goalsInProfile };

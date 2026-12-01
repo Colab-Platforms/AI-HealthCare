@@ -182,3 +182,25 @@ test('old goal stores are written only by goalProjection (copies), healthGoalSer
     const unexpected = hits.filter((f) => !ALLOWED.has(f));
     assert.deepEqual(unexpected, [], `new write to an old goal store: send it through goalAdapter instead (${unexpected.join(', ')})`);
 });
+
+// ── today's nutrition summary follows a goal change (1 Dec) ────────────────
+
+test('refreshTodaySummary: recalculates today (UTC day) only when the summary exists; never throws', async () => {
+    const { refreshTodaySummary } = require('../modules/health-profile/services/goalProjection');
+    const calls = [];
+    const now = new Date('2026-12-01T18:30:00Z');
+    const recompute = async (id, day) => { calls.push([id, day.toISOString()]); };
+
+    const yes = await refreshTodaySummary(USER, { NutritionSummary: { exists: async (q) => { assert.equal(q.date.toISOString(), '2026-12-01T00:00:00.000Z'); return { _id: 1 }; } }, recompute, now });
+    assert.equal(yes, true);
+    assert.deepEqual(calls, [[USER, '2026-12-01T00:00:00.000Z']]);
+
+    const no = await refreshTodaySummary(USER, { NutritionSummary: { exists: async () => null }, recompute, now });
+    assert.equal(no, false);
+    assert.equal(calls.length, 1); // nothing logged today: no empty summary created
+
+    const errors = [];
+    const broken = await refreshTodaySummary(USER, { NutritionSummary: { exists: async () => { throw new Error('db down'); } }, recompute, now, logger: { error: (m) => errors.push(m) } });
+    assert.equal(broken, false);
+    assert.match(errors[0], /db down/);
+});

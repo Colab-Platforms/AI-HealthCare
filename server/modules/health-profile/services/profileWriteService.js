@@ -564,7 +564,10 @@ const GOAL_INPUT_SECTIONS = ['goals', 'targets', 'basic', 'body', 'lifestyle', '
 // without sections / profile: then the goal is copied from the stored profile.
 async function defaultAfterCommit(userId, sections, profile) {
     if (!sections || sections.some((s) => GOAL_INPUT_SECTIONS.includes(s))) {
-        await require('./goalProjection').projectGoals(userId, { profile });
+        const projection = require('./goalProjection');
+        await projection.projectGoals(userId, { profile });
+        // Calories / macros changed: today's nutrition summary shows the new goal now, not after the next log.
+        if (!sections || sections.includes('targets')) await projection.refreshTodaySummary(userId);
     }
     try {
         require('../../../utils/userCache').invalidate(userId);

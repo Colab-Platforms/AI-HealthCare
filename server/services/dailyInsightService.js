@@ -414,9 +414,14 @@ const NO_NUMBERS_RULE = `
   those labels — never claim something stronger or weaker than the label says, and never mention a
   pillar whose label is "not_logged" or null except as "not logged".
 - TENSE: only when dayStatus is "day_just_started" or "day_in_progress" is the day still going — then
-  speak in "so far" terms and never give a final verdict. In EVERY other case the day being described is over: past
-  tense, anything "not_logged" was simply not logged, and the action is for tonight or tomorrow —
-  never "now", "right now" or "yet".
+  speak in "so far" terms and never give a final verdict, and the action is for later in the same day
+  (after lunch, this afternoon, with the next meal; "tonight" only for sleep). In EVERY other case the
+  day being described is over: past tense, anything "not_logged" was simply not logged, and the action
+  is for tomorrow — never "now", "right now" or "yet".
+- A pillar labelled "not_logged", "none_logged" or "not_enough_meals_logged" has NO amount: say it was
+  not logged, never that it was low, high, short or enough (no meal logged = never "calories were low").
+- Stay inside the band the label gives: "close_to_goal" is never low or well short; "low" / "just_started"
+  is never close to the goal; "just_started" water is never on track.
 - VOICE: write like a real coach who knows this person, texting them — not a report. Short everyday
   sentences with contractions ("you're", "didn't"). Warm and calm, never hyped. Lead with how they
   probably feel, then what to do. Be specific to their labels — never a line that could fit anyone.
@@ -638,7 +643,7 @@ const INSIGHT_LABELS = {
   hydration: "Water intake for the given date",
 };
 
-const buildUserPrompt = (profile, label, date, categories, previous, example) => `User profile: ${JSON.stringify(profile)}
+const buildUserPrompt = (profile, label, date, categories, previous, example, safetyText = null) => `User profile: ${JSON.stringify(profile)}${safetyText ? `\nHealth rules from the user's profile (any food or exercise you suggest MUST follow them; never suggest anything they rule out):\n${safetyText}` : ''}
 ${label} for ${date} (category labels):
 ${JSON.stringify(categories)}
 ${previous ? `\nPrevious day's labels: ${JSON.stringify(previous.categories)}` : ''}${previous?.message ? `\nPrevious day's message (don't open the same way): "${previous.message}"` : ''}${example ? `\nStyle guide (do NOT copy its sentences): follow this example's structure and its simple everyday words, but write your own sentences from the labels above, and never repeat a fact the labels don't show: "${example}"` : ''}
@@ -647,7 +652,7 @@ Write the insight for this date.`;
 
 // Age is the only numeric profile field — left out so nothing numeric
 // reaches the model at all.
-const toPromptProfile = ({ age, ...rest }) => rest;
+const toPromptProfile = ({ age, safetyText, foodFacts, ...rest }) => rest;
 
 // The day before's labels (and message) so the text can say "better than the
 // night before" — the kind of continuity that reads as a person who has been
@@ -709,7 +714,20 @@ const INSIGHT_LLM_TIMEOUT_MS = 15000;
 
 // Bump whenever the prompts change meaningfully: a cached insight written
 // under an older version is regenerated once, even if its labels are equal.
-const INSIGHT_PROMPT_VERSION = 5;
+const INSIGHT_PROMPT_VERSION = 7; // 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules
+
+// A finished insight that names a food this user must not eat (allergy,
+// celiac, diet type, Jain, intolerance, restriction) goes back for a rewrite,
+// checked with the same checker the meal log uses (activityGuard/foodRules).
+const UNSAFE_FOOD = new Set(['meal_allergy', 'meal_celiac', 'meal_diet_clash', 'meal_jain', 'meal_intolerance', 'meal_restriction']);
+function findSafetyProblems(draft, foodFacts) {
+  if (!foodFacts || !draft) return [];
+  const { dishViolations } = require('../modules/health-profile/services/activityGuard/foodRules');
+  const text = [draft.title, draft.description, draft.summary].filter(Boolean).join(' . ');
+  const hits = dishViolations({ name: text }, foodFacts).filter((v) => UNSAFE_FOOD.has(v.code));
+  const what = [...new Set(hits.map((v) => v.detail?.what || v.detail?.diet || v.code.replace('meal_', '')))];
+  return what.length ? [`names food this user must not eat (${what.join(', ')}): remove it completely and suggest something that fits their health rules`] : [];
+}
 
 // First try plus two corrective rewrites.
 const INSIGHT_MAX_ATTEMPTS = 3;
@@ -732,9 +750,12 @@ async function composeInsight({ userId, profile, insightType, sourceDate, data }
   const example = insightType === 'overall' ? overallExample(categories) : pillarExample(insightType, categories);
   const firstTry = [{
     role: 'user',
-    content: buildUserPrompt(toPromptProfile(profile), INSIGHT_LABELS[insightType], data.date || sourceDate, categories, previous, example),
+    content: buildUserPrompt(toPromptProfile(profile), INSIGHT_LABELS[insightType], data.date || sourceDate, categories, previous, example, profile?.safetyText),
   }];
-  const dayIsOver = !isLiveDay(categories?.dayStatus);
+  // Today's sleep / recovery card is about last night (over) but its action is
+  // for the day and night ahead, so "tonight" / "this evening" are right there.
+  const aboutLastNight = OWN_SOURCE_TYPES.has(insightType) && sourceDate === istDateKey();
+  const dayIsOver = !isLiveDay(categories?.dayStatus) && !aboutLastNight;
   const maxDescription = insightType === 'overall' ? 250 : 220;
 
   // Checked exactly as it will be stored, after the free code fixes.
@@ -780,8 +801,9 @@ async function composeInsight({ userId, profile, insightType, sourceDate, data }
       text = draft;
       problems = [
         ...findTextProblems(draft, { dayIsOver }),
-        ...findLabelProblems(draft, categories, insightType),
+        ...findLabelProblems(draft, categories, insightType, { liveBeforeEvening: !dayIsOver && !aboutLastNight && istHour() < 16 }),
         ...findRepeatProblems(draft.description, { example, previousMessage: previous?.message }),
+        ...findSafetyProblems(draft, profile?.foodFacts),
       ];
       if (draft.description.length < 80) problems.push('description is too short — write two full sentences');
     } else if (!text) {
@@ -851,8 +873,9 @@ async function buildProfile(userId) {
     User.findById(userId)
       .select('name profile.age profile.gender profile.goals profile.healthConditions profile.chronicConditions profile.activityLevel profile.lifestyle.sleepGoalHours profile.lifestyle.waterGoalMl profile.lifestyle.stepGoal')
       .lean().then(withProfile),
-    // Goal type: HealthGoal is the only stored goal (User.nutritionGoal removed 26 Nov).
-    require('../models/HealthGoal').findOne({ userId, isActive: true }).sort({ createdAt: -1 }).select('goalType').lean(),
+    // Goal type from HealthProfile (the only place a goal is written; goalReader
+    // falls back to the stored goal for a profile without targets yet).
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'goalType' }),
   ]);
 
   return {
@@ -865,8 +888,35 @@ async function buildProfile(userId) {
       conditions: [...(user?.profile?.healthConditions || []), ...(user?.profile?.chronicConditions || [])],
       activityLevel: user?.profile?.activityLevel ?? null,
       nutritionGoal: goal?.goalType ?? null,
+      // Health rules from HealthProfile (1 Dec): every food / exercise
+      // suggestion in the insight must fit them. Not sent as profile JSON
+      // (toPromptProfile strips both): safetyText goes in its own prompt line,
+      // foodFacts checks the finished text.
+      ...(await insightSafety(userId)),
     },
   };
+}
+
+// Diet type, allergies, intolerances, restrictions, foods to avoid, condition /
+// medicine food rules and injuries, from HealthProfile (the coach's own
+// safetyConstraints + the meal-log checker's facts). A failed read gives no
+// rules rather than failing the insight.
+async function insightSafety(userId) {
+  try {
+    const hp = await require('../modules/health-profile/services/profileReadService').loadProfile(userId);
+    if (!hp) return {};
+    const { buildSafetyConstraints, foodRulesText, exerciseRulesText } = require('../modules/health-profile/services/safetyConstraints');
+    const c = buildSafetyConstraints(hp);
+    const lines = [
+      c.food.dietType && `DIET TYPE: ${c.food.dietType}`,
+      foodRulesText(c),
+      exerciseRulesText(c),
+    ].filter(Boolean).join('\n');
+    return { safetyText: lines || null, foodFacts: require('../modules/health-profile/services/activityGuard/foodRules').foodFacts(hp) };
+  } catch (err) {
+    console.warn(`[DailyInsight] health rules not loaded for user ${userId}: ${err.message}`);
+    return {};
+  }
 }
 
 /** Fetches (or null) the type-specific data payload a given insightType needs. */
@@ -1011,21 +1061,14 @@ async function collectDataForType(insightType, userId, sourceDate, { user, profi
  * finalOnly: just fill in missing finals (the on-demand backfill for a past
  * date) without touching the live cards.
  */
+// `finalOnly` is kept for callers; the run writes only finals either way (1 Dec).
 async function processUserDay(userId, dateKey, { source = 'scheduled', finalOnly = false } = {}) {
-  const insightDate = shiftDateKey(dateKey, 1);
   const { user, profile } = await buildProfile(userId);
   const overallData = await collectOverallData(userId, dateKey);
   const types = finalOnly ? FINAL_INSIGHT_TYPES : INSIGHT_TYPES;
 
-  const [finals, liveCards] = await Promise.all([
-    FinalDailyInsight.find({ userId, date: dateKey }).lean(),
-    finalOnly ? [] : DailyInsight.find({ userId, insightDate, sourceDate: dateKey })
-      .select('insightType dataSnapshot.promptVersion').lean(),
-  ]);
+  const finals = await FinalDailyInsight.find({ userId, date: dateKey }).lean();
   const finalByType = new Map(finals.map((f) => [f.insightType, f]));
-  const liveDone = new Set(liveCards
-    .filter((c) => c.dataSnapshot?.promptVersion === INSIGHT_PROMPT_VERSION)
-    .map((c) => c.insightType));
 
   const result = {};
   for (const insightType of types) {
@@ -1033,19 +1076,16 @@ async function processUserDay(userId, dateKey, { source = 'scheduled', finalOnly
       const isFinalType = FINAL_INSIGHT_TYPES.includes(insightType);
       const existingFinal = finalByType.get(insightType);
 
+      // 1 Dec: the end-of-day run writes only the permanent finals. The next
+      // day's card is no longer a copy of them ("Tonight, ..." shown the next
+      // morning, about the day before): today's card is built from today's
+      // data by refreshTodayInsights when the app is opened.
       if (existingFinal) {
-        if (!finalOnly && !liveDone.has(insightType)) {
-          await saveDailyInsight({
-            userId, insightDate, sourceDate: dateKey, insightType,
-            data: existingFinal.dataSnapshot,
-            composed: existingFinal,
-          });
-        }
         result[insightType] = 'final_exists';
         continue;
       }
-      if (!isFinalType && liveDone.has(insightType)) {
-        result[insightType] = 'already_exists';
+      if (!isFinalType) {
+        result[insightType] = 'live_only';
         continue;
       }
 
@@ -1057,8 +1097,7 @@ async function processUserDay(userId, dateKey, { source = 'scheduled', finalOnly
       }
 
       const composed = await composeInsight({ userId, profile, insightType, sourceDate: dateKey, data });
-      if (isFinalType) await saveFinalInsight({ userId, date: dateKey, insightType, data, composed, source });
-      if (!finalOnly) await saveDailyInsight({ userId, insightDate, sourceDate: dateKey, insightType, data, composed });
+      await saveFinalInsight({ userId, date: dateKey, insightType, data, composed, source });
       result[insightType] = 'generated';
     } catch (err) {
       console.error(`[DailyInsight] ${insightType} failed for user ${userId} on ${dateKey}:`, err.message);
@@ -1265,7 +1304,55 @@ async function findStaleInsights(userId, cachedInsights) {
   return stale;
 }
 
+/**
+ * Today's cards from TODAY's data only (1 Dec). Last night's sleep and this
+ * morning's recovery are today's data (the night ending today); steps,
+ * workouts, meals, water so far are compared with the user's goals from
+ * HealthProfile, in "so far" terms while the day is going. One card per type
+ * that has data today; a card is (re)written only when it is missing, its
+ * band labels changed (a first meal, steps from "low" to "about half") or the
+ * prompt version changed, so most opens cost no LLM call. Overall first (the
+ * home screen card). Never throws; returns what happened per type.
+ */
+const TODAY_ORDER = ['overall', 'sleep', 'recovery', 'fitness', 'nutrition', 'hydration', 'smoking', 'alcohol'];
+async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
+  const result = {};
+  try {
+    const cached = await DailyInsight.find({ userId, insightDate: today, sourceDate: today })
+      .select('insightType dataSnapshot.categories dataSnapshot.promptVersion').lean();
+    const byType = new Map(cached.map((c) => [c.insightType, c]));
+    const { user, profile } = await buildProfile(userId);
+    const overallData = await collectOverallData(userId, today);
+    for (const insightType of TODAY_ORDER) {
+      try {
+        const data = await collectDataForType(insightType, userId, today, { user, profile, overallData });
+        const hasData = OWN_SOURCE_TYPES.has(insightType) ? data != null : (data != null && hasInsightData(insightType, overallData));
+        if (!hasData) { result[insightType] = 'no_data'; continue; }
+        const card = byType.get(insightType);
+        if (card && card.dataSnapshot?.promptVersion === INSIGHT_PROMPT_VERSION
+          && sameCategories(buildCategories(insightType, data), card.dataSnapshot?.categories)) {
+          result[insightType] = 'unchanged';
+          continue;
+        }
+        await generateOne({ userId, profile, insightType, sourceDate: today, insightDate: today, data });
+        result[insightType] = card ? 'updated' : 'generated';
+      } catch (err) {
+        console.error(`[DailyInsight] today ${insightType} failed for user ${userId}:`, err.message);
+        result[insightType] = `failed: ${err.message}`;
+      }
+    }
+  } catch (err) {
+    console.error(`[DailyInsight] today refresh failed for user ${userId}:`, err.message);
+  }
+  return result;
+}
+
 module.exports = {
+  refreshTodayInsights,
+  findSafetyProblems,
+  insightSafety,
+  buildUserPrompt,
+  toPromptProfile,
   runDailyInsightCron,
   processUserDay,
   getUsersWithDataOn,

@@ -92,6 +92,20 @@ function autoFix(parsed) {
 // ------------------------------------------------- agreement with the labels
 
 const LOW_STEPS = new Set(['not_started', 'just_started', 'low']);
+const STEPS_NEAR = new Set(['close_to_goal', 'goal_met']);
+const SLEEP_LOW_WORDS = /\bsleep\b[^.,;]{0,20}\b(low|poor|bad)\b|\b(low|poor|bad) sleep\b/i;
+const STEPS_FAR_WORDS = /\b(well short|far (from|off|below)|barely moved|very low|steps (were|stayed|are|remained) (low|short))\b/i;
+const STEPS_CLOSE_WORDS = /\b(close to|almost|nearly|near|just short of)( at| to| reached| hit)? (your |the )?(step |daily )?goal\b|\b(hit|reached|met) your step goal\b/i;
+const WATER_GOOD_WORDS = /\b(water|hydration|drinking) (was|is|stayed|looks|looked) (on track|good|fine|enough)\b|\b(plenty of|enough) water\b|\bwell hydrated\b/i;
+// Labels that mean "nothing to measure", and the pillars they may not be given an amount for.
+const NOT_LOGGED = new Set(['not_logged', 'none_logged', 'not_enough_meals_logged']);
+const NOT_LOGGED_AMOUNT = [
+  [['calories', 'caloriesVsGoal'], 'calories?', 'calories'],
+  [['protein', 'proteinVsGoal'], 'protein', 'protein'],
+  [['water', 'waterVsGoal'], 'water|hydration', 'water'],
+];
+const AMOUNT = '(low|lower|high|higher|short|under|over|little|light|enough|plenty|less|more|too much)';
+const amountSaid = (word) => new RegExp(`\\b(${word})\\b[^.,;]{0,30}\\b${AMOUNT}\\b|\\b${AMOUNT} (on |in )?(${word})\\b`, 'i');
 // "Activity is going well" / "you moved well" next to a step ring far from
 // its goal reads as a mistake, even when a workout lifted the activity score.
 // Bare "well" is left out: "steps fell well short" is the honest version.
@@ -159,10 +173,36 @@ const POSITIVE_TITLE = /\b(great|good|solid|strong|excellent|perfect|well rested
  * the cases the model got wrong in production (praising activity on a
  * low-step day, calling a short night excellent) plus the overall link/tier.
  */
-function findLabelProblems(parsed, categories, insightType) {
+function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening = false } = {}) {
   if (!categories) return [];
   const all = [parsed.title, parsed.description, parsed.summary].filter(Boolean).join(' ');
   const problems = [];
+
+  // 1 Dec: the text must stay inside the band the numbers fall in.
+  // Nothing logged has no amount ("calories and protein were low" with no meal logged).
+  for (const [keys, word, name] of NOT_LOGGED_AMOUNT) {
+    if (!keys.some((k) => NOT_LOGGED.has(categories[k]))) continue;
+    if (amountSaid(word).test(all)) problems.push(`${name} was not logged, so never say it was low, high, short or enough; only that it was not logged`);
+  }
+  const steps = categories.stepsVsGoal;
+  if (STEPS_NEAR.has(steps) && STEPS_FAR_WORDS.test(all)) {
+    problems.push('steps were close to or at the goal, so never call them low or well short');
+  }
+  if (LOW_STEPS.has(steps) && STEPS_CLOSE_WORDS.test(all)) {
+    problems.push('steps were well short of the goal, so never say they were close to or near the goal');
+  }
+  const water = categories.waterVsGoal ?? categories.water;
+  if (['not_started', 'just_started', 'low'].includes(water) && WATER_GOOD_WORDS.test(all)) {
+    problems.push('water was well short of the goal, so never call it on track or enough');
+  }
+  // A night only slightly short of the goal is not "low" sleep.
+  if ([categories.sleepShortBy, categories.shortBy].includes('slightly_short') && SLEEP_LOW_WORDS.test(all)) {
+    problems.push('sleep was only slightly short of the goal, so never call it low or poor; say a little short');
+  }
+  // The live card is read during the day: "tonight" in the morning reads wrong.
+  if (liveBeforeEvening && /\b(tonight|this evening)\b/i.test(all)) {
+    problems.push('it is still early in the day: give an action for later in the day (after lunch, this afternoon), not for tonight');
+  }
 
   if ((insightType === 'overall' || insightType === 'fitness') && LOW_STEPS.has(categories.stepsVsGoal)
     && ACTIVITY_PRAISE.test(all)) {

@@ -667,7 +667,8 @@ Goal: profile is the only goal store; old stores stop. Order 4 → 3 → 2 → 1
 #### Daily insights and HealthProfile (checked 30 Nov)
 - Nightly cron 23:59 IST (`runDailyInsightCron` → `processUserDay`): `buildProfile` (user via `withProfile`: name, age, gender, conditions, activity level, sleep/step/water goals) + `collectOverallData` (sleep, steps, meals, workouts, water, vitals, smoke/alcohol, score; calorie goal from NutritionSummary) → code picks tier + link (`buildCategories`) → model writes 2 sentences → text checks/repair → `FinalDailyInsight` + `DailyInsight` (shown D+1).
 - No change needed now: goal edits in the profile reach the next night's insight.
-- 7b: goalType line in `buildProfile` must move to `loadActiveGoal`.
+- 7b: goalType line in `buildProfile` must move to `loadActiveGoal`. Done 1 Dec.
+- Done 1 Dec: today's NutritionSummary goal snapshot (calorie / macro goals read by the nutrition screen, diet score and the nightly insight) was only recalculated on a food / workout log, so a goal changed mid-day without a later log reached that night's insight with the OLD goal while the dashboard showed the new one. `goalProjection.refreshTodaySummary`: after a profile write that changes `targets` (write service afterCommit / `invalidateProfileCaches`), today's summary (UTC day, only if it exists: no empty rows) is recalculated with the same `updateDailySummary` the logs use (an active diet plan's targets still come first). Past days keep their goal. Never throws. Unit test in `healthProfileGoalAdapter.test.js`; staging E2E module M12 (`goalModulesE2E.js`): old + new user pass, goal PATCH ~200 ms with the refresh. Staging run 1 Dec: 184 passed, 0 failed.
 - Optional quality fix: diet type, allergies, intolerances, medications are not in the insight prompt (a veg user can get a meat suggestion).
 
 ### Health profile API contract (built 23 Nov)
