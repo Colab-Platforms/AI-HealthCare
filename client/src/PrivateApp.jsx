@@ -14,6 +14,19 @@ import NotFound from "./pages/NotFound";
 import ConsentModal from "./components/ConsentModal";
 
 const Layout = lazy(() => import("./components/Layout"));
+const AdminLayout = lazy(() => import("./components/admin/AdminLayout"));
+const AdminHome = lazy(() => import("./pages/AdminHome"));
+const SuperAdminLayout = lazy(() => import("./components/admin/SuperAdminLayout"));
+const SuperAdminDashboard = lazy(() => import("./pages/superadmin/SuperAdminDashboard"));
+const SuperAdminAdmins = lazy(() => import("./pages/superadmin/SuperAdminAdmins"));
+const TakeAdminLayout = lazy(() => import("./components/admin/TakeAdminLayout"));
+const TakeAdminDashboard = lazy(() => import("./pages/takeadmin/TakeAdminDashboard"));
+const TakeAdminRegional = lazy(() => import("./pages/takeadmin/TakeAdminRegional"));
+const TakeAdminBehaviour = lazy(() => import("./pages/takeadmin/TakeAdminBehaviour"));
+const TakeAdminFeatures = lazy(() => import("./pages/takeadmin/TakeAdminFeatures"));
+const TakeAdminMarketing = lazy(() => import("./pages/takeadmin/TakeAdminMarketing"));
+const MyRequests = lazy(() => import("./pages/adminshared/MyRequests"));
+const MyActivity = lazy(() => import("./pages/adminshared/MyActivity"));
 const DashboardEnhanced = lazy(() => import("./pages/DashboardEnhanced"));
 const UploadReport = lazy(() => import("./pages/UploadReport"));
 const ReportAnalysisMobile = lazy(() => import("./pages/ReportAnalysisMobile"));
@@ -103,7 +116,7 @@ const AdminRoute = ({ children }) => {
   const location = useLocation();
 
   if (loading) return <GenericSkeleton />;
-  if (!user) return <Navigate to="/waitlist" replace />;
+  if (!user) return <Navigate to="/admin-login" replace />;
 
   if (!isAdmin()) {
     if (location.pathname !== "/dashboard")
@@ -111,6 +124,18 @@ const AdminRoute = ({ children }) => {
     return <Navigate to="/login" replace />;
   }
 
+  return children;
+};
+
+// Role-based gate for the three-level admin panels. The server enforces permissions too;
+// this only keeps people out of screens that are not theirs.
+const RoleRoute = ({ roles, children }) => {
+  const { user, loading, hasRole } = useAuth();
+  if (loading) return <GenericSkeleton />;
+  if (!user) return <Navigate to="/admin-login" replace />;
+  if (!hasRole(...roles)) {
+    return <Navigate to={user.role === "admin" ? "/admin" : "/dashboard"} replace />;
+  }
   return children;
 };
 
@@ -639,14 +664,207 @@ export default function PrivateApp() {
                 }
               />
 
+              {/* Super Admin Routes */}
+              <Route
+                path="/super-admin"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <SuperAdminDashboard />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/super-admin/audit"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/super-admin/admins"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <SuperAdminAdmins />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminDashboard />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics/regional"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminRegional />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics/behaviour"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminBehaviour />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics/features"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminFeatures />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/marketing"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminMarketing />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/audit"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/audit"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              {/* Tech Admin Routes */}
+              <Route
+                path="/tech-admin"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <TakeAdminDashboard />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/regional"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <TakeAdminRegional />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/behaviour"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <TakeAdminBehaviour />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/features"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <TakeAdminFeatures />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/marketing"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <TakeAdminMarketing />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/users"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <AdminUsers />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/reports"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <AdminReports />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/food"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <AdminFoodCache />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/activity"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <AdminActivity />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+
               {/* Admin Routes */}
               <Route
                 path="/admin"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
-                      <AdminDashboard />
-                    </Layout>
+                    <AdminLayout>
+                      <AdminHome />
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -654,9 +872,9 @@ export default function PrivateApp() {
                 path="/admin/users"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminUsers />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -664,9 +882,9 @@ export default function PrivateApp() {
                 path="/admin/reports"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminReports />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -674,9 +892,9 @@ export default function PrivateApp() {
                 path="/admin/food-cache"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminFoodCache />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -684,9 +902,9 @@ export default function PrivateApp() {
                 path="/admin/activity"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminActivity />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -694,9 +912,9 @@ export default function PrivateApp() {
                 path="/admin/support"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminSupport />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -704,9 +922,9 @@ export default function PrivateApp() {
                 path="/admin/app-version"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminAppVersion />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -714,9 +932,9 @@ export default function PrivateApp() {
                 path="/admin/shop"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminShop />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -724,9 +942,9 @@ export default function PrivateApp() {
                 path="/admin/shop/orders/:orderId"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminShopOrder />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -744,9 +962,9 @@ export default function PrivateApp() {
                 path="/admin/shop/customers/:userId"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminShopCustomer />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -754,9 +972,9 @@ export default function PrivateApp() {
                 path="/admin/ai-usage"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminAIUsage />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -764,9 +982,9 @@ export default function PrivateApp() {
                 path="/admin/creator-applications"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminCreatorApplications />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               />
@@ -774,9 +992,9 @@ export default function PrivateApp() {
                 path="/admin/subscriptions"
                 element={
                   <AdminRoute>
-                    <Layout isAdmin>
+                    <AdminLayout>
                       <AdminSubscriptions />
-                    </Layout>
+                    </AdminLayout>
                   </AdminRoute>
                 }
               /> */}

@@ -43,14 +43,14 @@ export default function ConsentModal({ onAccept }) {
           exit={{ opacity: 0, y: 60 }}
           transition={{ type: 'spring', damping: 26, stiffness: 300 }}
           className="w-full max-w-md rounded-2xl overflow-hidden"
-          style={{ background: 'linear-gradient(145deg, #0d1f13 0%, #0a1628 100%)', border: '1px solid rgba(255,255,255,0.08)' }}
+          style={{ background: 'linear-gradient(145deg, #12275f 0%, #0b0d10 100%)', border: '1px solid rgba(255,255,255,0.08)' }}
         >
           {/* Header */}
           <div className="p-6 pb-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
             <div className="flex items-center gap-3 mb-3">
               <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                   style={{ background: 'linear-gradient(135deg, #22c55e33, #16a34a33)', border: '1px solid #22c55e44' }}>
-                <Shield size={20} className="text-green-400" />
+                   style={{ background: 'linear-gradient(135deg, #4B81FF40, #1B47B940)', border: '1px solid #4B81FF66' }}>
+                <Shield size={20} className="text-[#9DBBFF]" />
               </div>
               <div>
                 <h2 className="text-white font-bold text-lg leading-tight">Your Data, Your Control</h2>
@@ -70,25 +70,25 @@ export default function ConsentModal({ onAccept }) {
                 <button key={id} onClick={() => toggle(id, required)}
                   className="w-full text-left rounded-xl p-3.5 transition-all"
                   style={{
-                    background: active ? 'rgba(34,197,94,0.08)' : 'rgba(255,255,255,0.03)',
-                    border: `1px solid ${active ? 'rgba(34,197,94,0.3)' : 'rgba(255,255,255,0.06)'}`,
+                    background: active ? 'rgba(75,129,255,0.10)' : 'rgba(255,255,255,0.03)',
+                    border: `1px solid ${active ? 'rgba(75,129,255,0.40)' : 'rgba(255,255,255,0.06)'}`,
                     cursor: required ? 'not-allowed' : 'pointer',
                   }}>
                   <div className="flex items-start gap-3">
                     <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
-                         style={{ background: active ? 'rgba(34,197,94,0.15)' : 'rgba(255,255,255,0.05)' }}>
-                      <Icon size={15} className={active ? 'text-green-400' : 'text-white/30'} />
+                         style={{ background: active ? 'rgba(75,129,255,0.20)' : 'rgba(255,255,255,0.05)' }}>
+                      <Icon size={15} className={active ? 'text-[#9DBBFF]' : 'text-white/30'} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className={`text-sm font-semibold ${active ? 'text-white' : 'text-white/50'}`}>{label}</span>
-                        {required && <span className="text-[10px] font-bold text-green-500/70 bg-green-500/10 px-1.5 py-0.5 rounded">Required</span>}
+                        {required && <span className="text-[10px] font-bold text-[#9DBBFF] bg-[#4B81FF]/15 px-1.5 py-0.5 rounded">Required</span>}
                       </div>
                       <p className="text-white/40 text-xs mt-0.5 leading-relaxed">{desc}</p>
                     </div>
                     <div className="flex-shrink-0 mt-1">
                       <div className="w-10 h-5 rounded-full transition-all flex items-center px-0.5"
-                           style={{ background: active ? '#22c55e' : 'rgba(255,255,255,0.1)' }}>
+                           style={{ background: active ? '#4B81FF' : 'rgba(255,255,255,0.1)' }}>
                         <div className="w-4 h-4 rounded-full bg-white shadow transition-transform"
                              style={{ transform: active ? 'translateX(20px)' : 'translateX(0)' }} />
                       </div>
@@ -127,7 +127,7 @@ export default function ConsentModal({ onAccept }) {
           <div className="p-4 pt-2 space-y-2">
             <button onClick={handleAccept} disabled={loading}
               className="w-full py-3 rounded-xl font-bold text-sm text-white transition-all"
-              style={{ background: 'linear-gradient(135deg, #22c55e, #16a34a)', opacity: loading ? 0.7 : 1 }}>
+              style={{ background: 'linear-gradient(135deg, #4B81FF, #1B47B9)', opacity: loading ? 0.7 : 1 }}>
               {loading ? 'Saving...' : 'Accept & Continue'}
             </button>
             <p className="text-center text-white/25 text-[11px]">

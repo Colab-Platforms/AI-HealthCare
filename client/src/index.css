@@ -1089,3 +1089,204 @@ textarea {
 .animate-waitlist-toast-in {
   animation: waitlist-toast-in 0.35s ease-out;
 }
+/* ---------------------------------------------------------------------------
+   Admin panels (Admin / Tech Admin / Super Admin)
+   DM Sans with even-width ("tabular") lining digits so numbers in KPI cards,
+   tables and counters line up and don't jitter while they count up.
+   Scoped to .tk-admin so the patient app keeps its own typography.
+   ------------------------------------------------------------------------- */
+.tk-admin,
+.tk-admin button,
+.tk-admin input,
+.tk-admin select,
+.tk-admin textarea {
+  font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.tk-admin {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+.tk-admin h1,
+.tk-admin h2,
+.tk-admin h3 {
+  letter-spacing: -0.015em;
+}
+.tk-admin table {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+/* Recharts axis labels and tooltips are SVG/HTML outside normal inheritance in places */
+.tk-admin .recharts-text,
+.tk-admin .recharts-tooltip-wrapper {
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Chips written with dark-on-light text need lighter text on the dark theme */
+.tk-admin .text-amber-700 { color: #f5c24c; }
+.tk-admin .text-sky-700 { color: #63bef0; }
+.tk-admin .text-amber-600 { color: #f5c24c; }
+/* Primary buttons and avatars: brand blue gradient */
+.tk-admin .bg-tk-blue:not([class*="/"]) {
+  background-image: linear-gradient(135deg, #4b81ff 0%, #1b47b9 100%);
+}
+.tk-admin .bg-tk-blue:not([class*="/"]):hover { filter: brightness(1.08); }
+/* Subtle glass edge highlight on cards */
+.tk-admin .bg-tk-card {
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.tk-admin pre { color: rgba(255, 255, 255, 0.88); }
+/* Scrollbars that suit the dark theme */
+.tk-admin ::-webkit-scrollbar { width: 10px; height: 10px; }
+.tk-admin ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+.tk-admin ::-webkit-scrollbar-track { background: transparent; }
+/* Sign-in / auth pages: same blue-to-black gradient as the admin theme, without the admin token overrides */
+.tk-auth {
+  color: #fff;
+  background-color: #0b0d10;
+  background-image:
+    radial-gradient(1100px 620px at 8% -8%, rgba(75, 129, 255, 0.35), transparent 62%),
+    radial-gradient(900px 560px at 100% 8%, rgba(27, 71, 185, 0.45), transparent 60%),
+    linear-gradient(160deg, #1b47b9 0%, #0f2766 28%, #0b0d10 70%);
+  background-attachment: fixed;
+  color-scheme: dark;
+  font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.tk-auth input, .tk-auth button { font-family: inherit; }
+.tk-auth input:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  -webkit-box-shadow: 0 0 0 1000px #14204a inset;
+  caret-color: #fff;
+}
+
+/* The app-wide `input:focus { background: white }` rule turns focused fields white, which makes the
+   light text on the dark admin and sign-in pages unreadable. Opt those pages out (higher specificity). */
+.tk-auth input:focus,
+.tk-auth select:focus,
+.tk-auth textarea:focus,
+.tk-admin input:focus,
+.tk-admin select:focus,
+.tk-admin textarea:focus {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: #7da2ff;
+  box-shadow: 0 0 0 4px rgba(75, 129, 255, 0.25);
+  color: #fff;
+}
+/* Global `input, select, textarea { border: 2px solid #cbd5e1 }` is thicker/lighter than the glass look */
+.tk-auth input:not([type="checkbox"]):not([type="radio"]),
+.tk-admin input:not([type="checkbox"]):not([type="radio"]):not([type="date"]) {
+  border-width: 1px;
+}
+.tk-auth input, .tk-admin input, .tk-auth select, .tk-admin select, .tk-auth textarea, .tk-admin textarea {
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   Admin theme: white surfaces, brand blue accents (#205AE2). All admin colours come from these tokens.
+   ------------------------------------------------------------------------- */
+:root {
+  --tk-blue: 32 90 226;
+  --tk-action: 75 129 255;
+  --tk-teal: 30 142 118;
+  --tk-teal-soft: 231 244 240;
+  --tk-mint: 93 217 160;
+  --tk-warn: 200 140 10;
+  --tk-error: 217 84 77;
+  --tk-info: 40 140 200;
+  --tk-bg: 255 255 255;
+  --tk-ink: 11 27 58;
+  --tk-muted: 100 116 139;
+  --tk-line: #e5eaf2;
+  --tk-card: #ffffff;
+  --tk-soft: #f1f5f9;
+  --tk-inset: #f8fafc;
+  --tk-body: #334155;
+  --tk-panel: #ffffff;
+}
+.tk-admin {
+  color: #0b1b3a;
+  background-color: #ffffff;
+  background-image: linear-gradient(180deg, #ffffff 0%, #f5f8ff 100%);
+  background-attachment: fixed;
+  color-scheme: light;
+}
+.tk-admin .bg-tk-card { box-shadow: 0 1px 2px rgba(11, 27, 58, 0.04); }
+.tk-admin .bg-tk-blue:not([class*="/"]) { background-image: none; }
+.tk-admin ::-webkit-scrollbar { width: 10px; height: 10px; }
+.tk-admin ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+.tk-admin ::-webkit-scrollbar-track { background: transparent; }
+.tk-admin .recharts-cartesian-axis-tick-value { fill: #64748b; }
+
+/* Keep the app-wide `input:focus { background: white }` from fighting the sign-in glass inputs */
+.tk-auth input:focus, .tk-auth select:focus, .tk-auth textarea:focus {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: #7da2ff;
+  box-shadow: 0 0 0 4px rgba(75, 129, 255, 0.25);
+  color: #fff;
+}
+.tk-auth input:not([type="checkbox"]):not([type="radio"]) { border-width: 1px; color: #fff; }
+/* Admin inputs: normal 1px border and blue focus ring */
+.tk-admin input:not([type="checkbox"]):not([type="radio"]):not([type="date"]) { border-width: 1px; }
+.tk-admin input:focus, .tk-admin select:focus, .tk-admin textarea:focus {
+  background: #ffffff;
+  border-color: #205ae2;
+  box-shadow: 0 0 0 4px rgba(32, 90, 226, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+   Admin typography scale + micro-interactions
+   Body 15px / 400-500, table text 14px, small labels never below 12px, headings 700.
+   ------------------------------------------------------------------------- */
+.tk-admin { font-size: 15px; line-height: 1.55; font-weight: 400; }
+.tk-admin h1 { font-weight: 700; font-size: clamp(24px, 2.2vw, 30px); line-height: 1.2; letter-spacing: -0.02em; }
+.tk-admin h2 { font-weight: 700; letter-spacing: -0.015em; }
+.tk-admin h3 { font-weight: 650; letter-spacing: -0.01em; }
+.tk-admin .font-extrabold:not([class*="text-[2"]):not([class*="text-[3"]):not([class*="text-3"]):not([class*="text-4"]) { font-weight: 700; }
+.tk-admin .font-black { font-weight: 800; }
+/* Tiny uppercase labels: raise to a readable minimum */
+.tk-admin .text-\[10px\] { font-size: 12px; }
+.tk-admin .text-\[11px\] { font-size: 12px; }
+.tk-admin .text-\[12px\] { font-size: 13px; }
+.tk-admin .text-xs { font-size: 13px; line-height: 1.5; }
+.tk-admin .text-\[13px\] { font-size: 14px; }
+.tk-admin .text-sm { font-size: 14.5px; }
+.tk-admin table td, .tk-admin table th { font-size: 14px; }
+.tk-admin th { font-weight: 700; }
+.tk-admin .uppercase { letter-spacing: 0.1em; }
+
+/* Interactions */
+.tk-admin { scroll-behavior: smooth; }
+.tk-admin a, .tk-admin button, .tk-admin select, .tk-admin input { transition-property: color, background-color, border-color, box-shadow, transform, filter, opacity; transition-duration: 180ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+.tk-admin .bg-tk-card { transition: box-shadow 260ms ease, border-color 260ms ease, transform 260ms ease; }
+.tk-admin .bg-tk-card:hover { border-color: rgba(32, 90, 226, 0.28); box-shadow: 0 14px 34px -18px rgba(32, 90, 226, 0.3); }
+.tk-admin a.bg-tk-blue:hover, .tk-admin button.bg-tk-blue:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -10px rgba(32, 90, 226, 0.6);
+  filter: brightness(1.06);
+}
+.tk-admin a.bg-tk-blue:active, .tk-admin button:not(:disabled):active { transform: scale(0.97); }
+.tk-admin nav a:hover svg { transform: translateX(2px) scale(1.1); }
+.tk-admin tbody tr { transition: background-color 160ms ease; }
+.tk-admin tbody tr:hover { background-color: rgba(32, 90, 226, 0.04); }
+.tk-admin img { transition: transform 300ms ease; }
+@keyframes tk-pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes tk-pulse-dot { 0%, 100% { box-shadow: 0 0 0 0 rgba(32, 90, 226, 0.45); } 70% { box-shadow: 0 0 0 8px rgba(32, 90, 226, 0); } }
+.tk-admin [aria-selected="true"], .tk-admin nav a[aria-current="page"] svg { animation: tk-pop 260ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .tk-admin *, .tk-admin *::before, .tk-admin *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---- Admin fixes: readable form controls on the white theme ---- */
+.tk-admin input, .tk-admin select, .tk-admin textarea { color: var(--tk-ink, #0B1B3A); }
+.tk-admin input:focus, .tk-admin select:focus, .tk-admin textarea:focus {
+  background: #fff;
+  color: var(--tk-ink, #0B1B3A);
+  border-color: #205AE2;
+  box-shadow: 0 0 0 4px rgba(32, 90, 226, 0.12);
+}
+.tk-admin select option { color: #0B1B3A; background: #fff; }
+.tk-admin input::placeholder, .tk-admin textarea::placeholder { color: #94a3b8; }

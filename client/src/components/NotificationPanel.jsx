@@ -32,7 +32,16 @@ const REMINDER_CATEGORIES = [
     { id: 'glucoseAlerts', label: 'Glucose Alerts', icon: Activity, color: '#ef4444' },
 ];
 
-export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
+export default function NotificationPanel({ isOpen, onClose, triggerRef, variant }) {
+    // 'admin' = white surface + brand blue (admin panels); default = patient-app green.
+    const P = variant === 'admin'
+        ? { rgb: '32,90,226', accent: '#205AE2', panelBg: 'rgba(255,255,255,0.98)', border: '1px solid #e5eaf2',
+            shadow: '0 24px 60px rgba(11,27,58,0.14), 0 4px 14px rgba(32,90,226,0.08)', tab: '#205AE2', tabShadow: '0 2px 10px rgba(32,90,226,0.3)',
+            soft: '#f4f7fc', softBorder: '1px solid #e5eaf2', line: '1px solid #eef2f8' }
+        : { rgb: '91,140,111', accent: '#5B8C6F', panelBg: 'rgba(237,253,244,0.96)', border: '1px solid rgba(255,255,255,0.85)',
+            shadow: '0 20px 60px rgba(15,23,42,0.12), 0 4px 16px rgba(16,185,129,0.08), inset 0 1px 0 rgba(255,255,255,0.9)',
+            tab: 'linear-gradient(135deg, #059669, #10b981)', tabShadow: '0 2px 8px rgba(16,185,129,0.3)',
+            soft: 'rgba(255,255,255,0.6)', softBorder: '1px solid rgba(255,255,255,0.8)', line: '1px solid rgba(255,255,255,0.6)' };
     const [tab, setTab] = useState('notifications');
     const [notifications, setNotifications] = useState([]);
     const [unreadCount, setUnreadCount] = useState(0);
@@ -183,25 +192,25 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
             className="fixed md:absolute top-[60px] md:top-12 right-2 md:right-0 w-[calc(100vw-16px)] md:w-[400px] max-h-[80vh] z-[100] flex flex-col rounded-[28px] overflow-hidden"
             style={{
                 animation: 'slideDown 0.25s ease-out forwards',
-                background: 'rgba(237,253,244,0.96)',
+                background: P.panelBg, '--np-accent': P.accent,
                 backdropFilter: 'blur(20px) saturate(180%)',
                 WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-                border: '1px solid rgba(255,255,255,0.85)',
-                boxShadow: '0 20px 60px rgba(15,23,42,0.12), 0 4px 16px rgba(16,185,129,0.08), inset 0 1px 0 rgba(255,255,255,0.9)',
+                border: P.border,
+                boxShadow: P.shadow,
             }}
         >
             {/* Header */}
             <div className="px-5 py-4 flex items-center justify-between flex-shrink-0"
-                style={{ borderBottom: '1px solid rgba(255,255,255,0.6)' }}>
+                style={{ borderBottom: P.line }}>
                 <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-2xl flex items-center justify-center"
-                        style={{ background: 'rgba(91,140,111,0.12)', border: '1px solid rgba(91,140,111,0.2)' }}>
-                        <Bell className="w-4 h-4 text-[#5B8C6F]" />
+                        style={{ background: `rgba(${P.rgb},0.12)`, border: '1px solid rgba(91,140,111,0.2)' }}>
+                        <Bell className="w-4 h-4 text-[color:var(--np-accent)]" />
                     </div>
                     <div>
                         <h3 className="text-sm font-bold text-[#1a1a1a] tracking-tight">Notifications</h3>
                         {tab === 'notifications' && unreadCount > 0 && (
-                            <p className="text-[10px] text-[#5B8C6F] font-semibold">{unreadCount} unread</p>
+                            <p className="text-[10px] text-[color:var(--np-accent)] font-semibold">{unreadCount} unread</p>
                         )}
                     </div>
                 </div>
@@ -210,13 +219,13 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                         <>
                             <button onClick={handleMarkAllAsRead}
                                 className="p-2 rounded-xl transition-colors"
-                                style={{ background: 'rgba(255,255,255,0.5)' }}
+                                style={{ background: P.soft }}
                                 title="Mark all as read">
-                                <CheckCheck className="w-3.5 h-3.5 text-[#5B8C6F]" />
+                                <CheckCheck className="w-3.5 h-3.5 text-[color:var(--np-accent)]" />
                             </button>
                             <button onClick={handleClearAll}
                                 className="p-2 rounded-xl transition-colors group"
-                                style={{ background: 'rgba(255,255,255,0.5)' }}
+                                style={{ background: P.soft }}
                                 title="Clear all">
                                 <Trash2 className="w-3.5 h-3.5 text-[#a0a0a0] group-hover:text-red-400 transition-colors" />
                             </button>
@@ -224,7 +233,7 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                     )}
                     <button onClick={onClose}
                         className="p-2 rounded-xl transition-colors"
-                        style={{ background: 'rgba(255,255,255,0.5)' }}>
+                        style={{ background: P.soft }}>
                         <X className="w-3.5 h-3.5 text-[#a0a0a0]" />
                     </button>
                 </div>
@@ -241,8 +250,8 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                         onClick={() => setTab(t.id)}
                         className="px-4 py-1.5 rounded-full text-xs font-bold transition-all"
                         style={tab === t.id
-                            ? { background: 'linear-gradient(135deg, #059669, #10b981)', color: '#fff', boxShadow: '0 2px 8px rgba(16,185,129,0.3)' }
-                            : { background: 'rgba(255,255,255,0.6)', color: '#888', border: '1px solid rgba(255,255,255,0.8)' }
+                            ? { background: P.tab, color: '#fff', boxShadow: P.tabShadow }
+                            : { background: P.soft, color: '#64748b', border: P.softBorder }
                         }
                     >
                         {t.label}
@@ -260,13 +269,13 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                 <div className="overflow-y-auto flex-1 px-3 py-2 space-y-2 scrollbar-hide">
                     {loading ? (
                         <div className="flex items-center justify-center py-12">
-                            <div className="w-7 h-7 border-2 border-[#5B8C6F]/20 border-t-[#5B8C6F] rounded-full animate-spin" />
+                            <div className="w-7 h-7 border-2 border-slate-200 border-t-[color:var(--np-accent)] rounded-full animate-spin" />
                         </div>
                     ) : notifications.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-14 px-6 text-center">
                             <div className="w-14 h-14 rounded-[20px] flex items-center justify-center mb-4"
-                                style={{ background: 'rgba(91,140,111,0.08)', border: '1px solid rgba(91,140,111,0.15)' }}>
-                                <Bell className="w-6 h-6 text-[#5B8C6F]/40" />
+                                style={{ background: `rgba(${P.rgb},0.08)`, border: '1px solid rgba(91,140,111,0.15)' }}>
+                                <Bell className="w-6 h-6 text-[color:var(--np-accent)] opacity-40" />
                             </div>
                             <p className="text-sm font-bold text-[#1a1a1a] mb-1">All caught up</p>
                             <p className="text-[11px] text-[#a0a0a0] font-medium leading-relaxed">
@@ -275,7 +284,7 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                         </div>
                     ) : (
                         notifications.map((notif) => {
-                            const accentColor = typeColors[notif.type] || '#5B8C6F';
+                            const accentColor = typeColors[notif.type] || P.accent;
                             const IconComponent = (typeConfig[notif.type] || typeConfig.health_insight).icon;
                             const isExpanded = expandedId === notif._id;
 
@@ -327,7 +336,7 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                                                     return (
                                                         <div key={macro}
                                                             className="px-2 py-0.5 rounded-lg text-[9px] font-bold uppercase tracking-wider"
-                                                            style={{ background: 'rgba(91,140,111,0.1)', color: '#5B8C6F' }}>
+                                                            style={{ background: `rgba(${P.rgb},0.1)`, color: P.accent }}>
                                                             {macro}: {data.pct || 0}%
                                                         </div>
                                                     );
@@ -346,9 +355,9 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); handleMarkAsRead(notif._id); }}
                                                 className="p-1.5 rounded-lg transition-colors"
-                                                style={{ background: 'rgba(91,140,111,0.1)' }}
+                                                style={{ background: `rgba(${P.rgb},0.1)` }}
                                                 title="Mark as read">
-                                                <Check className="w-3 h-3 text-[#5B8C6F]" />
+                                                <Check className="w-3 h-3 text-[color:var(--np-accent)]" />
                                             </button>
                                         )}
                                         <button
@@ -389,7 +398,7 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                                     onClick={() => toggleReminder(id, enabled)}
                                     disabled={saving}
                                     className="w-10 h-6 rounded-full relative transition-all flex-shrink-0"
-                                    style={{ background: enabled ? '#059669' : 'rgba(0,0,0,0.12)' }}>
+                                    style={{ background: enabled ? P.accent : 'rgba(0,0,0,0.12)' }}>
                                     <span
                                         className="absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-all"
                                         style={{ left: enabled ? '18px' : '2px' }}
@@ -406,8 +415,8 @@ export default function NotificationPanel({ isOpen, onClose, triggerRef }) {
                         style={{ background: 'rgba(255,255,255,0.4)', border: '1px solid rgba(255,255,255,0.7)' }}>
                         <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-2xl flex items-center justify-center"
-                                style={{ background: 'rgba(91,140,111,0.1)', border: '1px solid rgba(91,140,111,0.15)' }}>
-                                <Settings className="w-4 h-4 text-[#5B8C6F]" />
+                                style={{ background: `rgba(${P.rgb},0.1)`, border: '1px solid rgba(91,140,111,0.15)' }}>
+                                <Settings className="w-4 h-4 text-[color:var(--np-accent)]" />
                             </div>
                             <div className="text-left">
                                 <p className="text-[13px] font-bold text-[#1a1a1a]">Reminder Times</p>
