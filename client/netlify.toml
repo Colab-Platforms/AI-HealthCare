@@ -6,8 +6,9 @@
 [build.environment]
   NODE_VERSION = "20"
 
-# Single-page app: send every path to index.html so /admin-login, /tech-admin etc. work on refresh.
+# Pages that exist as real files (the prerendered public pages) are served first.
+# Every other path (/admin-login, /admin, /tech-admin, /super-admin, /login ...) opens the app shell.
 [[redirects]]
   from = "/*"
-  to = "/index.html"
+  to = "/spa.html"
   status = 200

@@ -45,7 +45,6 @@ const systemHubs = [
   { label: "AI Food Cache (old)", path: "/admin/food-cache", icon: Utensils },
   { label: "Health Reports", path: "/admin/reports", icon: FileText },
   { label: "AI Usage & Cost", path: "/admin/ai-usage", icon: Zap },
-  { label: "Creator Applications", path: "/admin/creator-applications", icon: UserPlus },
 ];
 
 function DateField({ value, onChange, label }) {

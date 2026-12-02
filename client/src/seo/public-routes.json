@@ -26,14 +26,33 @@
       "/profile",
       "/notification-settings",
       "/privacy-settings",
-      "/onboarding"
+      "/onboarding",
+      "/admin-login"
     ],
-    "prefixes": ["/admin", "/doctor", "/medical-vault"],
+    "prefixes": [
+      "/admin",
+      "/doctor",
+      "/medical-vault",
+      "/tech-admin",
+      "/super-admin"
+    ],
     "patterns": [
-      { "source": "/reports/:id", "regex": "^/reports/[^/]+$" },
-      { "source": "/reports/:id/summary", "regex": "^/reports/[^/]+/summary$" },
-      { "source": "/report/:id", "regex": "^/report/[^/]+$" },
-      { "source": "/log-vitals/:metric", "regex": "^/log-vitals/[^/]+$" }
+      {
+        "source": "/reports/:id",
+        "regex": "^/reports/[^/]+$"
+      },
+      {
+        "source": "/reports/:id/summary",
+        "regex": "^/reports/[^/]+/summary$"
+      },
+      {
+        "source": "/report/:id",
+        "regex": "^/report/[^/]+$"
+      },
+      {
+        "source": "/log-vitals/:metric",
+        "regex": "^/log-vitals/[^/]+$"
+      }
     ]
   },
   "pages": [

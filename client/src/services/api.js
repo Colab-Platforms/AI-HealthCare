@@ -579,6 +579,10 @@ export const adminV1Service = {
 
   // Audit log
   auditLogs: (params) => api.get('admin/v1/audit-logs', { params }),
+
+  // Notifications to user segments
+  notifyAudience: () => api.get('admin/v1/notifications/audience'),
+  sendNotification: (body) => api.post('admin/v1/notifications/send', body),
 };
 
 // Food DB admin (AI-added foods) — /api/admin/foods (docs/FOOD_DB_FLOW.md 8.4)

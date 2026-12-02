@@ -116,6 +116,11 @@ router.patch('/admins/:id', enforce('admin_management', 'EDIT'), wrap(async (req
   return { ok: true };
 }));
 
+// ---- Notifications to user segments (Take / Take+ / all) ------------------
+const notify = require('../controllers/adminNotificationController');
+router.get('/notifications/audience', enforce('notifications', 'CREATE'), wrap(() => notify.audience()));
+router.post('/notifications/send', enforce('notifications', 'CREATE'), wrap((req) => notify.send(req)));
+
 // ---- Audit log (read-only; there is deliberately no write/delete route) --
 router.get('/audit-logs', enforce('audit_logs', 'VIEW'), wrap(async (req) => {
   const q = {};
