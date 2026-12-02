@@ -23,7 +23,7 @@ import toast from "react-hot-toast";
 import SEO from "../hooks/useSEO";
 import { useAuth } from "../context/AuthContext";
 import { Skeleton, EmptyState } from "../components/admin/AdminUI";
-import { EASE, container, riseIn } from "../components/admin/adminTheme";
+import { EASE, container, riseIn, inView } from "../components/admin/adminTheme";
 import { maskEmail, maskPhone } from "../components/admin/masking";
 
 const EMPTY_FILTERS = {
@@ -47,7 +47,7 @@ const ROLE_STYLE = {
 };
 
 const inputCls =
-  "w-full h-10 px-3 bg-white border border-tk-line rounded-xl text-sm font-medium text-tk-ink placeholder:text-slate-400 " +
+  "w-full h-10 px-3 bg-tk-card border border-tk-line rounded-xl text-sm font-medium text-tk-ink placeholder:text-tk-muted " +
   "focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 transition-all";
 
 const displayRole = (r) => (r === "patient" || r === "client" ? "user" : r);
@@ -55,8 +55,8 @@ const displayRole = (r) => (r === "patient" || r === "client" ? "user" : r);
 function RolePill({ role }) {
   const r = displayRole(role);
   return (
-    <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${ROLE_STYLE[r] || "bg-slate-100 text-slate-600"}`}>
-      {r === "superadmin" ? "Super admin" : r === "takeadmin" ? "Take admin" : r}
+    <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${ROLE_STYLE[r] || "bg-tk-soft text-tk-body"}`}>
+      {r === "superadmin" ? "Super admin" : r === "takeadmin" ? "Tech admin" : r}
     </span>
   );
 }
@@ -80,7 +80,7 @@ function FilterField({ label, children }) {
 
 function InfoTile({ label, value }) {
   return (
-    <div className="p-3.5 bg-white border border-tk-line rounded-2xl">
+    <div className="p-3.5 bg-tk-card border border-tk-line rounded-2xl">
       <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-tk-muted mb-1">{label}</p>
       <p className="text-sm font-bold text-tk-ink break-words">{value}</p>
     </div>
@@ -89,7 +89,7 @@ function InfoTile({ label, value }) {
 
 function InfoCard({ icon: Icon, title, rows }) {
   return (
-    <div className="p-4 bg-tk-bg rounded-2xl border border-tk-line">
+    <div className="p-4 bg-tk-inset rounded-2xl border border-tk-line">
       <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted mb-3 flex items-center gap-2">
         <Icon className="w-3.5 h-3.5 text-tk-blue" /> {title}
       </p>
@@ -125,7 +125,7 @@ export default function AdminUsers() {
 
   const activeFilterCount = Object.entries(advancedFilters).filter(([k, v]) => v !== "" && v !== "all").length;
 
-  // Contact details are masked unless the viewer is a Super Admin (spec: Admin/Take Admin see masked contacts).
+  // Contact details are masked unless the viewer is a Super Admin (spec: Admin/Tech Admin see masked contacts).
   const showEmail = (e) => (superAdmin ? e : maskEmail(e));
   const showPhone = (p) => (superAdmin ? p : maskPhone(p));
 
@@ -253,9 +253,9 @@ export default function AdminUsers() {
     <div className="p-6 md:p-8 space-y-6 w-full max-w-[1600px] mx-auto">
       <SEO pageName="adminUsers" />
 
-      <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
+      <motion.div className="space-y-6">
         {/* Header */}
-        <motion.div variants={riseIn} className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <motion.div variants={riseIn} {...inView} className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-tk-blue grid place-items-center shadow-[0_10px_24px_-8px_rgba(32,90,226,0.55)]">
               <UsersIcon className="w-6 h-6 text-white" />
@@ -288,7 +288,7 @@ export default function AdminUsers() {
               aria-expanded={showAdvancedFilters}
               className={`relative h-11 px-4 rounded-xl border text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors
                 focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20 ${
-                  showAdvancedFilters ? "bg-tk-blue text-white border-tk-blue" : "bg-white text-tk-blue border-tk-blue/25 hover:border-tk-blue"
+                  showAdvancedFilters ? "bg-tk-blue text-white border-tk-blue" : "bg-tk-card text-tk-blue border-tk-blue/25 hover:border-tk-blue"
                 }`}
             >
               <SlidersHorizontal className="w-4 h-4" /> Filters
@@ -312,7 +312,7 @@ export default function AdminUsers() {
               transition={{ duration: 0.28, ease: EASE }}
               className="overflow-hidden"
             >
-              <div className="bg-white border border-tk-line rounded-2xl p-5">
+              <div className="bg-tk-card border border-tk-line rounded-2xl p-5">
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                   {["ageMin", "ageMax"].map((k) => (
                     <FilterField key={k} label={k === "ageMin" ? "Age min" : "Age max"}>
@@ -361,7 +361,7 @@ export default function AdminUsers() {
                       <option value="patient">Patient</option>
                       <option value="doctor">Doctor</option>
                       <option value="admin">Admin</option>
-                      <option value="takeadmin">Take Admin</option>
+                      <option value="takeadmin">Tech Admin</option>
                       <option value="superadmin">Super Admin</option>
                     </select>
                   </FilterField>
@@ -388,7 +388,7 @@ export default function AdminUsers() {
                         setAdvancedFilters(EMPTY_FILTERS);
                         setPage(1);
                       }}
-                      className="w-full h-10 rounded-xl bg-slate-100 hover:bg-tk-blue/10 hover:text-tk-blue text-slate-700 font-bold text-sm transition-colors"
+                      className="w-full h-10 rounded-xl bg-tk-soft hover:bg-tk-blue/10 hover:text-tk-blue text-tk-body font-bold text-sm transition-colors"
                     >
                       Reset filters
                     </button>
@@ -400,7 +400,7 @@ export default function AdminUsers() {
         </AnimatePresence>
 
         {/* Table */}
-        <motion.div variants={riseIn} className="bg-white rounded-3xl border border-tk-line overflow-hidden">
+        <motion.div variants={riseIn} {...inView} className="bg-tk-card rounded-3xl border border-tk-line overflow-hidden">
           {loading ? (
             <div className="p-5 space-y-3" aria-busy="true">
               {Array.from({ length: 7 }).map((_, i) => (
@@ -415,7 +415,7 @@ export default function AdminUsers() {
             <div className="overflow-x-auto">
               <table className="w-full text-left min-w-[860px]">
                 <thead>
-                  <tr className="bg-tk-bg border-b border-tk-line">
+                  <tr className="bg-tk-inset border-b border-tk-line">
                     {["User", "Age", "Gender", "Diabetic", "Role", "Registered", "Actions"].map((h, i) => (
                       <th
                         key={h}
@@ -448,8 +448,8 @@ export default function AdminUsers() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-3.5 text-sm font-semibold text-slate-700">{u.profile?.age || "–"}</td>
-                      <td className="px-6 py-3.5 text-sm font-semibold text-slate-700 capitalize">{u.profile?.gender || "–"}</td>
+                      <td className="px-6 py-3.5 text-sm font-semibold text-tk-body">{u.profile?.age || "–"}</td>
+                      <td className="px-6 py-3.5 text-sm font-semibold text-tk-body capitalize">{u.profile?.gender || "–"}</td>
                       <td className="px-6 py-3.5">
                         <span
                           className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold ${
@@ -463,7 +463,7 @@ export default function AdminUsers() {
                         <RolePill role={u.role} />
                       </td>
                       <td className="px-6 py-3.5">
-                        <p className="text-sm font-semibold text-slate-700">
+                        <p className="text-sm font-semibold text-tk-body">
                           {new Date(u.createdAt).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })}
                         </p>
                         <p className="text-xs text-tk-muted">
@@ -547,7 +547,7 @@ export default function AdminUsers() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setUserDetail(null)}
-              className="fixed inset-0 z-[90] bg-tk-ink/40 backdrop-blur-[2px]"
+              className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-[2px]"
             />
             <motion.aside
               key="drawer"
@@ -558,7 +558,7 @@ export default function AdminUsers() {
               animate={reduce ? { opacity: 1 } : { x: 0 }}
               exit={reduce ? { opacity: 0 } : { x: "100%" }}
               transition={{ duration: 0.3, ease: EASE }}
-              className="fixed inset-y-0 right-0 z-[100] w-full max-w-[640px] bg-white shadow-2xl flex flex-col"
+              className="fixed inset-y-0 right-0 z-[100] w-full max-w-[640px] bg-tk-panel border-l border-tk-line shadow-2xl flex flex-col"
             >
               <div className="shrink-0 px-6 py-5 border-b border-tk-line flex items-center justify-between">
                 <div>
@@ -570,7 +570,7 @@ export default function AdminUsers() {
                 <button
                   onClick={() => setUserDetail(null)}
                   aria-label="Close"
-                  className="w-10 h-10 grid place-items-center rounded-xl text-tk-muted hover:text-tk-ink hover:bg-slate-100 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20"
+                  className="w-10 h-10 grid place-items-center rounded-xl text-tk-muted hover:text-tk-ink hover:bg-tk-soft transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -609,18 +609,18 @@ export default function AdminUsers() {
                             className={`h-11 rounded-xl text-[13px] font-bold border transition-all focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20 ${
                               current
                                 ? "bg-tk-blue text-white border-tk-blue shadow-[0_8px_20px_-8px_rgba(32,90,226,0.6)]"
-                                : "bg-white text-slate-600 border-tk-line hover:border-tk-action hover:text-tk-blue disabled:opacity-50"
+                                : "bg-tk-card text-tk-body border-tk-line hover:border-tk-action hover:text-tk-blue disabled:opacity-50"
                             }`}
                           >
-                            {r === "takeadmin" ? "Take Admin" : r === "superadmin" ? "Super Admin" : r.charAt(0).toUpperCase() + r.slice(1)}
+                            {r === "takeadmin" ? "Tech Admin" : r === "superadmin" ? "Super Admin" : r.charAt(0).toUpperCase() + r.slice(1)}
                           </button>
                         );
                       })}
                     </div>
                   ) : (
-                    <div className="p-4 bg-tk-bg rounded-2xl border border-tk-line flex items-start gap-3">
+                    <div className="p-4 bg-tk-inset rounded-2xl border border-tk-line flex items-start gap-3">
                       <ShieldAlert className="w-5 h-5 text-tk-blue shrink-0 mt-0.5" />
-                      <p className="text-sm text-slate-600 font-medium">
+                      <p className="text-sm text-tk-body font-medium">
                         Only Super Admins can change roles. Current role: <b className="text-tk-ink">{displayRole(d.role)}</b>
                       </p>
                     </div>
@@ -630,11 +630,11 @@ export default function AdminUsers() {
                 <section>
                   <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted mb-3">Contact</p>
                   <div className="space-y-2">
-                    <div className="flex items-center gap-3 p-3.5 bg-tk-bg rounded-xl border border-tk-line">
+                    <div className="flex items-center gap-3 p-3.5 bg-tk-inset rounded-xl border border-tk-line">
                       <Mail className="w-4 h-4 text-tk-blue shrink-0" />
                       <p className="text-sm font-semibold text-tk-ink truncate">{showEmail(d.email)}</p>
                     </div>
-                    <div className="flex items-center gap-3 p-3.5 bg-tk-bg rounded-xl border border-tk-line">
+                    <div className="flex items-center gap-3 p-3.5 bg-tk-inset rounded-xl border border-tk-line">
                       <Smartphone className="w-4 h-4 text-tk-blue shrink-0" />
                       <p className="text-sm font-semibold text-tk-ink">{d.phone ? showPhone(d.phone) : "No mobile linked"}</p>
                     </div>
@@ -699,7 +699,7 @@ export default function AdminUsers() {
                 </section>
               </div>
 
-              <div className="shrink-0 p-5 border-t border-tk-line bg-white flex gap-3">
+              <div className="shrink-0 p-5 border-t border-tk-line bg-tk-card flex gap-3">
                 {superAdmin ? (
                   <>
                     <button
@@ -712,7 +712,7 @@ export default function AdminUsers() {
                       onClick={() => handleToggleStatus(d)}
                       className={`flex-1 h-12 rounded-xl font-bold text-sm border transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20 ${
                         d.isActive
-                          ? "bg-white text-tk-error border-tk-error/30 hover:bg-tk-error/5"
+                          ? "bg-tk-card text-tk-error border-tk-error/30 hover:bg-tk-error/5"
                           : "bg-tk-teal text-white border-tk-teal hover:opacity-90"
                       }`}
                     >

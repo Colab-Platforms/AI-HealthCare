@@ -1,6 +1,6 @@
 /**
- * Take Admin analytics. Group totals only, never single-user data.
- * Privacy rules (from the Take Admin spec):
+ * Tech Admin analytics. Group totals only, never single-user data.
+ * Privacy rules (from the Tech Admin spec):
  *  - no names, emails or clinical values are returned
  *  - any group with fewer than MIN_GROUP users is hidden (merged into "Other (small groups)")
  *  - admin-type accounts are excluded from every count

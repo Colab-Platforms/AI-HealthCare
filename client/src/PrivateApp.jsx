@@ -15,6 +15,10 @@ import ConsentModal from "./components/ConsentModal";
 
 const Layout = lazy(() => import("./components/Layout"));
 const AdminLayout = lazy(() => import("./components/admin/AdminLayout"));
+const AdminHome = lazy(() => import("./pages/AdminHome"));
+const SuperAdminLayout = lazy(() => import("./components/admin/SuperAdminLayout"));
+const SuperAdminDashboard = lazy(() => import("./pages/superadmin/SuperAdminDashboard"));
+const SuperAdminAdmins = lazy(() => import("./pages/superadmin/SuperAdminAdmins"));
 const TakeAdminLayout = lazy(() => import("./components/admin/TakeAdminLayout"));
 const TakeAdminDashboard = lazy(() => import("./pages/takeadmin/TakeAdminDashboard"));
 const TakeAdminRegional = lazy(() => import("./pages/takeadmin/TakeAdminRegional"));
@@ -111,7 +115,7 @@ const AdminRoute = ({ children }) => {
   const location = useLocation();
 
   if (loading) return <GenericSkeleton />;
-  if (!user) return <Navigate to="/waitlist" replace />;
+  if (!user) return <Navigate to="/admin-login" replace />;
 
   if (!isAdmin()) {
     if (location.pathname !== "/dashboard")
@@ -127,7 +131,7 @@ const AdminRoute = ({ children }) => {
 const RoleRoute = ({ roles, children }) => {
   const { user, loading, hasRole } = useAuth();
   if (loading) return <GenericSkeleton />;
-  if (!user) return <Navigate to="/waitlist" replace />;
+  if (!user) return <Navigate to="/admin-login" replace />;
   if (!hasRole(...roles)) {
     return <Navigate to={user.role === "admin" ? "/admin" : "/dashboard"} replace />;
   }
@@ -659,9 +663,110 @@ export default function PrivateApp() {
                 }
               />
 
-              {/* Take Admin Routes */}
+              {/* Super Admin Routes */}
               <Route
-                path="/take-admin"
+                path="/super-admin"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <SuperAdminDashboard />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/super-admin/audit"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/super-admin/admins"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <SuperAdminAdmins />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminDashboard />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics/regional"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminRegional />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics/behaviour"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminBehaviour />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics/features"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminFeatures />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/marketing"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <TakeAdminMarketing />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/audit"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/audit"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              {/* Tech Admin Routes */}
+              <Route
+                path="/tech-admin"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
@@ -671,7 +776,7 @@ export default function PrivateApp() {
                 }
               />
               <Route
-                path="/take-admin/regional"
+                path="/tech-admin/regional"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
@@ -681,7 +786,7 @@ export default function PrivateApp() {
                 }
               />
               <Route
-                path="/take-admin/behaviour"
+                path="/tech-admin/behaviour"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
@@ -691,7 +796,7 @@ export default function PrivateApp() {
                 }
               />
               <Route
-                path="/take-admin/features"
+                path="/tech-admin/features"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
@@ -701,7 +806,7 @@ export default function PrivateApp() {
                 }
               />
               <Route
-                path="/take-admin/marketing"
+                path="/tech-admin/marketing"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
@@ -711,21 +816,41 @@ export default function PrivateApp() {
                 }
               />
               <Route
-                path="/take-admin/requests"
+                path="/tech-admin/users"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
-                      <MyRequests />
+                      <AdminUsers />
                     </TakeAdminLayout>
                   </RoleRoute>
                 }
               />
               <Route
-                path="/take-admin/activity"
+                path="/tech-admin/reports"
                 element={
                   <RoleRoute roles={["takeadmin", "superadmin"]}>
                     <TakeAdminLayout>
-                      <MyActivity />
+                      <AdminReports />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/food"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <AdminFoodCache />
+                    </TakeAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/activity"
+                element={
+                  <RoleRoute roles={["takeadmin", "superadmin"]}>
+                    <TakeAdminLayout>
+                      <AdminActivity />
                     </TakeAdminLayout>
                   </RoleRoute>
                 }
@@ -737,7 +862,7 @@ export default function PrivateApp() {
                 element={
                   <AdminRoute>
                     <AdminLayout>
-                      <AdminDashboard />
+                      <AdminHome />
                     </AdminLayout>
                   </AdminRoute>
                 }

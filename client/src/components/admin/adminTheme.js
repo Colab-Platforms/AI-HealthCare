@@ -1,4 +1,4 @@
-// Shared look-and-feel for the Admin / Take Admin / Super Admin panels.
+// Shared look-and-feel for the Admin / Tech Admin / Super Admin panels.
 // Colors mirror the Take Health Flutter theme.
 
 export const BRAND = {
@@ -7,7 +7,7 @@ export const BRAND = {
   teal: "#1E8E76",
   tealSoft: "#E7F4F0",
   mint: "#5DD9A0",
-  warn: "#F5C24C",
+  warn: "#E0A21B",
   error: "#D9544D",
   info: "#57B4E8",
 };
@@ -34,6 +34,13 @@ export const container = {
 };
 
 export const riseIn = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE } },
+  hidden: { opacity: 0, y: 28, scale: 0.985 },
+  show: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.6, ease: EASE } },
+};
+
+// Spread onto any motion element that uses `riseIn`: it animates when it scrolls into view (once).
+export const inView = {
+  initial: "hidden",
+  whileInView: "show",
+  viewport: { once: true, amount: 0.12, margin: "0px 0px -40px 0px" },
 };

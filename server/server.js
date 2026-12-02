@@ -484,8 +484,13 @@ connectDB().catch((err) => {
   console.error("Initial DB connection failed:", err.message);
 });
 
-// Initialize services (only if not on Vercel)
-if (!process.env.VERCEL) {
+// Initialize services (only if not on Vercel).
+// DISABLE_BACKGROUND_JOBS=true turns off every scheduler/cron/reminder. Set it whenever a local
+// copy points at the PRODUCTION database, so jobs (deletions, emails, syncs) never run twice.
+if (process.env.DISABLE_BACKGROUND_JOBS === "true") {
+  console.log("[Server] Background jobs DISABLED (DISABLE_BACKGROUND_JOBS=true)");
+}
+if (!process.env.VERCEL && process.env.DISABLE_BACKGROUND_JOBS !== "true") {
   require("./services/reminderService");
   require("./services/healthScoreCronService");
   try {

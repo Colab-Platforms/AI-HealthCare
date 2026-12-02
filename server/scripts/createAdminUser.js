@@ -11,7 +11,8 @@
  *   node scripts/createAdminUser.js
  *
  * - If the email does not exist: a new user is created (password hashed by the User model).
- * - If the email already exists: ONLY the role is changed; the password is left alone.
+ * - If the email already exists: ONLY the role is changed; the password is left alone,
+ *   unless $env:ADMIN_RESET_PASSWORD="true" is set, which replaces it with ADMIN_PASSWORD.
  */
 require('dotenv').config();
 const mongoose = require('mongoose');
@@ -35,8 +36,14 @@ const ROLES = ['admin', 'takeadmin', 'superadmin'];
   const existing = await User.findOne({ email });
   if (existing) {
     existing.role = role;
+    // Opt-in password reset: ADMIN_RESET_PASSWORD=true replaces the old password with ADMIN_PASSWORD.
+    const reset = process.env.ADMIN_RESET_PASSWORD === 'true';
+    if (reset) {
+      if (password.length < 8) throw new Error('ADMIN_PASSWORD must be at least 8 characters');
+      existing.password = password; // hashed by the User pre-save hook
+    }
     await existing.save();
-    console.log('Existing user found. Role set to', role, 'for', email, '(password unchanged).');
+    console.log('Existing user found. Role set to', role, 'for', email, reset ? '(password RESET).' : '(password unchanged).');
   } else {
     if (!name) throw new Error('ADMIN_NAME is required to create a new user');
     if (password.length < 8) throw new Error('ADMIN_PASSWORD must be at least 8 characters');

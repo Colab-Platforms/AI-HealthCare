@@ -22,7 +22,40 @@ const {
 const { getVersionConfig, pushVersionUpdate } = require('../controllers/appVersionController');
 
 // All routes require admin or superadmin role
-router.use(protect, authorize('admin', 'superadmin'));
+// Tech Admin (role 'takeadmin'): read-only on these lists, plus direct edit/delete on the food database.
+const TECH_ADMIN_READ = /^\/(users|reports|food-cache|activity)(\/|$)/;
+router.use(protect, (req, res, next) => {
+  if (req.user && req.user.role === 'takeadmin' && req.method === 'GET' && TECH_ADMIN_READ.test(req.path)) return next();
+  if (req.user && req.user.role === 'takeadmin' && /^\/food-cache(\/|$)/.test(req.path)) return next(); // direct food edits (no approval)
+  return authorize('admin', 'superadmin')(req, res, next);
+});
+
+// Audit trail: every create / edit / delete by Admin, Tech Admin or Super Admin is recorded.
+const { logAudit } = require('../services/auditService');
+const SENSITIVE = /pass|token|secret|otp/i;
+const scrub = (v, depth = 0) => {
+  if (v == null || typeof v !== 'object') return typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v;
+  if (depth > 2) return '[nested]';
+  if (Array.isArray(v)) return v.length > 20 ? `[${v.length} items]` : v.map((x) => scrub(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).slice(0, 40).map(([k, x]) => [k, SENSITIVE.test(k) ? '[hidden]' : scrub(x, depth + 1)]));
+};
+router.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  res.on('finish', () => {
+    const ok = res.statusCode < 400;
+    const seg = (req.path.split('/')[1] || 'admin').replace(/-/g, '_');
+    const verb = { POST: 'create', PUT: 'edit', PATCH: 'edit', DELETE: 'delete' }[req.method] || req.method.toLowerCase();
+    logAudit(req, {
+      action: verb,
+      module: seg,
+      recordId: req.params?.id || req.path.split('/')[2],
+      newValue: req.method === 'DELETE' ? undefined : scrub(req.body),
+      reason: `${req.method} ${req.originalUrl.split('?')[0]}`,
+      result: ok ? 'success' : (res.statusCode === 403 ? 'blocked' : 'failed'),
+    });
+  });
+  next();
+});
 
 // 🏓 Internal Router Ping (debugging aid — now behind the auth gate above)
 router.get('/ping-internal', (req, res) => {

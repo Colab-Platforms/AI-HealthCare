@@ -8,7 +8,7 @@ import {
   useTransform,
 } from "framer-motion";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
-import { EASE, TONES, riseIn } from "./adminTheme";
+import { EASE, TONES, riseIn, inView } from "./adminTheme";
 
 /** Counts up to `value` once it scrolls into view. Falls back to a plain number for reduced motion. */
 export function AnimatedNumber({ value, className = "" }) {
@@ -42,11 +42,11 @@ export function KpiCard({ label, value, icon: Icon, tone = "blue", trend, subtit
 
   return (
     <Tag
-      variants={riseIn}
+      variants={riseIn} {...inView}
       whileHover={reduce ? undefined : { y: -4 }}
       whileTap={onClick && !reduce ? { scale: 0.985 } : undefined}
       onClick={onClick}
-      className={`group text-left bg-white rounded-2xl border border-tk-line p-5 flex flex-col gap-4
+      className={`group text-left bg-tk-card rounded-2xl border border-tk-line p-5 flex flex-col gap-4
         shadow-[0_1px_2px_rgba(11,27,58,0.04)] hover:shadow-[0_12px_28px_-12px_rgba(32,90,226,0.25)]
         ring-1 ring-transparent ${t.ring} transition-shadow duration-300
         ${onClick ? "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-tk-blue" : ""}`}
@@ -79,8 +79,8 @@ export function KpiCard({ label, value, icon: Icon, tone = "blue", trend, subtit
 export function ChartCard({ title, subtitle, legend, className = "", children }) {
   return (
     <motion.section
-      variants={riseIn}
-      className={`bg-white rounded-3xl border border-tk-line p-6 md:p-7 shadow-[0_1px_2px_rgba(11,27,58,0.04)] ${className}`}
+      variants={riseIn} {...inView}
+      className={`bg-tk-card rounded-3xl border border-tk-line p-6 md:p-7 shadow-[0_1px_2px_rgba(11,27,58,0.04)] ${className}`}
     >
       <header className="flex items-start justify-between gap-4 mb-6">
         <div>
@@ -109,14 +109,14 @@ export function StatusBadge({ tone = "teal", children }) {
     blue: "bg-tk-blue/10 text-tk-blue",
     amber: "bg-tk-warn/20 text-amber-700",
     error: "bg-tk-error/10 text-tk-error",
-    muted: "bg-slate-100 text-slate-600",
+    muted: "bg-tk-soft text-tk-body",
   };
   return <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${map[tone] || map.teal}`}>{children}</span>;
 }
 
 /** Shimmering placeholder block while data loads. */
 export function Skeleton({ className = "" }) {
-  return <div className={`relative overflow-hidden rounded-xl bg-slate-200/60 ${className}`}>
+  return <div className={`relative overflow-hidden rounded-xl bg-slate-200/70 ${className}`}>
     <div className="absolute inset-0 -translate-x-full animate-[tkshimmer_1.4s_infinite] bg-gradient-to-r from-transparent via-white/70 to-transparent" />
   </div>;
 }

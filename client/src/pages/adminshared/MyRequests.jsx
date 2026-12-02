@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import SEO from "../../hooks/useSEO";
 import { adminV1Service } from "../../services/api";
 import { EmptyState, Skeleton } from "../../components/admin/AdminUI";
-import { EASE, riseIn } from "../../components/admin/adminTheme";
+import { EASE, riseIn, inView } from "../../components/admin/adminTheme";
 import { useApi } from "../../components/admin/useApi";
 import { Page, PageHeader, ErrorState } from "../../components/admin/TakeAdminKit";
 
@@ -19,7 +19,7 @@ const TABS = [
 ];
 
 const STATUS = {
-  draft: ["bg-slate-100 text-slate-600", "Draft"],
+  draft: ["bg-tk-soft text-tk-body", "Draft"],
   pending_approval: ["bg-tk-warn/20 text-amber-700", "Pending approval"],
   under_review: ["bg-tk-info/15 text-sky-700", "Under review"],
   changes_requested: ["bg-tk-blue/10 text-tk-blue", "Changes requested"],
@@ -27,7 +27,7 @@ const STATUS = {
   rejected: ["bg-tk-error/10 text-tk-error", "Rejected"],
   executed: ["bg-tk-teal-soft text-tk-teal", "Executed"],
   execution_failed: ["bg-tk-error/10 text-tk-error", "Execution failed"],
-  cancelled: ["bg-slate-100 text-slate-600", "Cancelled"],
+  cancelled: ["bg-tk-soft text-tk-body", "Cancelled"],
 };
 
 const Pill = ({ status }) => {
@@ -38,7 +38,7 @@ const Pill = ({ status }) => {
 const when = (d) => (d ? new Date(d).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
 const moduleLabel = (m) => String(m).replace(/_/g, " ");
 const field =
-  "w-full h-11 px-3.5 bg-white border border-tk-line rounded-xl text-sm font-medium text-tk-ink placeholder:text-slate-400 " +
+  "w-full h-11 px-3.5 bg-tk-card border border-tk-line rounded-xl text-sm font-medium text-tk-ink placeholder:text-tk-muted " +
   "focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 transition-all";
 
 function NewFoodRequest({ onClose, onCreated }) {
@@ -78,7 +78,7 @@ function NewFoodRequest({ onClose, onCreated }) {
 
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-[90] bg-tk-ink/40 backdrop-blur-[2px]" />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-[2px]" />
       <motion.form
         onSubmit={submit}
         role="dialog"
@@ -88,14 +88,14 @@ function NewFoodRequest({ onClose, onCreated }) {
         animate={reduce ? { opacity: 1 } : { x: 0 }}
         exit={reduce ? { opacity: 0 } : { x: "100%" }}
         transition={{ duration: 0.3, ease: EASE }}
-        className="fixed inset-y-0 right-0 z-[100] w-full max-w-[520px] bg-white shadow-2xl flex flex-col"
+        className="fixed inset-y-0 right-0 z-[100] w-full max-w-[520px] bg-tk-panel border-l border-tk-line shadow-2xl flex flex-col"
       >
         <div className="shrink-0 px-6 py-5 bg-tk-blue text-white flex items-start justify-between">
           <div>
             <h3 className="text-lg font-extrabold">New food request</h3>
             <p className="text-xs text-white/75 mt-0.5">Goes to a Super Admin for approval. The food database does not change until approved.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 grid place-items-center rounded-xl hover:bg-white/15 transition-colors">
+          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 grid place-items-center rounded-xl hover:bg-slate-200 transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -159,7 +159,7 @@ function Detail({ id, onClose, onChanged }) {
 
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-[90] bg-tk-ink/40 backdrop-blur-[2px]" />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-[2px]" />
       <motion.aside
         role="dialog"
         aria-modal="true"
@@ -168,11 +168,11 @@ function Detail({ id, onClose, onChanged }) {
         animate={reduce ? { opacity: 1 } : { x: 0 }}
         exit={reduce ? { opacity: 0 } : { x: "100%" }}
         transition={{ duration: 0.3, ease: EASE }}
-        className="fixed inset-y-0 right-0 z-[100] w-full max-w-[560px] bg-white shadow-2xl flex flex-col"
+        className="fixed inset-y-0 right-0 z-[100] w-full max-w-[560px] bg-tk-panel border-l border-tk-line shadow-2xl flex flex-col"
       >
         <div className="shrink-0 px-6 py-5 border-b border-tk-line flex items-center justify-between">
           <h3 className="text-lg font-extrabold text-tk-ink">Request details</h3>
-          <button onClick={onClose} aria-label="Close" className="w-10 h-10 grid place-items-center rounded-xl text-tk-muted hover:bg-slate-100 transition-colors">
+          <button onClick={onClose} aria-label="Close" className="w-10 h-10 grid place-items-center rounded-xl text-tk-muted hover:bg-tk-soft transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -194,12 +194,12 @@ function Detail({ id, onClose, onChanged }) {
                 {[["Old value", r.oldValue], ["Proposed value", r.newValue]].map(([t, v]) => (
                   <div key={t}>
                     <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted mb-1.5">{t}</p>
-                    <pre className="text-xs bg-tk-bg border border-tk-line rounded-xl p-3 overflow-auto max-h-56 whitespace-pre-wrap break-words">{json(v)}</pre>
+                    <pre className="text-xs bg-tk-inset border border-tk-line rounded-xl p-3 overflow-auto max-h-56 whitespace-pre-wrap break-words">{json(v)}</pre>
                   </div>
                 ))}
               </div>
               {r.decisionReason && (
-                <div className="p-4 rounded-2xl bg-tk-bg border border-tk-line">
+                <div className="p-4 rounded-2xl bg-tk-inset border border-tk-line">
                   <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted mb-1">Decision comment</p>
                   <p className="text-sm text-tk-ink">{r.decisionReason}</p>
                 </div>
@@ -215,7 +215,7 @@ function Detail({ id, onClose, onChanged }) {
                       <span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-tk-blue ring-4 ring-white" />
                       <p className="text-sm font-bold text-tk-ink">{(STATUS[h.toStatus] || [0, h.toStatus])[1]}</p>
                       <p className="text-xs text-tk-muted">{h.byRole} · {when(h.at)}</p>
-                      {h.comment && <p className="text-sm text-slate-600 mt-0.5">{h.comment}</p>}
+                      {h.comment && <p className="text-sm text-tk-body mt-0.5">{h.comment}</p>}
                     </li>
                   ))}
                 </ol>
@@ -261,7 +261,7 @@ export default function MyRequests({ canCreateFood = true }) {
         }
       />
 
-      <motion.div variants={riseIn} role="tablist" aria-label="Filter by status" className="flex flex-wrap gap-1.5 p-1.5 bg-white border border-tk-line rounded-2xl w-fit">
+      <motion.div variants={riseIn} {...inView} role="tablist" aria-label="Filter by status" className="flex flex-wrap gap-1.5 p-1.5 bg-tk-card border border-tk-line rounded-2xl w-fit">
         {TABS.map((t) => {
           const active = status === t.v;
           return (
@@ -273,7 +273,7 @@ export default function MyRequests({ canCreateFood = true }) {
         })}
       </motion.div>
 
-      <motion.div variants={riseIn} className="bg-white rounded-3xl border border-tk-line overflow-hidden">
+      <motion.div variants={riseIn} {...inView} className="bg-tk-card rounded-3xl border border-tk-line overflow-hidden">
         {loading && !data ? (
           <div className="p-5 space-y-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-14 rounded-xl" />)}</div>
         ) : error ? (
@@ -284,23 +284,23 @@ export default function MyRequests({ canCreateFood = true }) {
           <div className="overflow-x-auto">
             <table className="w-full text-left min-w-[720px]">
               <thead>
-                <tr className="bg-tk-bg border-b border-tk-line">
+                <tr className="bg-tk-inset border-b border-tk-line">
                   {["Module", "Action", "Priority", "Status", "Submitted"].map((h) => (
                     <th key={h} scope="col" className="px-6 py-3.5 text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((r) => (
-                  <tr key={r._id} onClick={() => setOpenId(r._id)} className="border-b border-tk-line last:border-0 hover:bg-tk-blue/[0.03] cursor-pointer transition-colors">
+                {data.items.map((r, i) => (
+                  <motion.tr initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: Math.min(i, 10) * 0.035 }} key={r._id} onClick={() => setOpenId(r._id)} className="border-b border-tk-line last:border-0 hover:bg-tk-blue/[0.03] cursor-pointer transition-colors">
                     <td className="px-6 py-3.5 text-sm font-bold text-tk-ink capitalize">{moduleLabel(r.module)}</td>
-                    <td className="px-6 py-3.5 text-sm font-semibold text-slate-700 capitalize">{r.action}</td>
+                    <td className="px-6 py-3.5 text-sm font-semibold text-tk-body capitalize">{r.action}</td>
                     <td className="px-6 py-3.5">
-                      <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${r.priority === "high" ? "bg-tk-error/10 text-tk-error" : "bg-slate-100 text-slate-600"}`}>{r.priority}</span>
+                      <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${r.priority === "high" ? "bg-tk-error/10 text-tk-error" : "bg-tk-soft text-tk-body"}`}>{r.priority}</span>
                     </td>
                     <td className="px-6 py-3.5"><Pill status={r.status} /></td>
-                    <td className="px-6 py-3.5 text-sm text-slate-600">{when(r.submittedAt)}</td>
-                  </tr>
+                    <td className="px-6 py-3.5 text-sm text-tk-body">{when(r.submittedAt)}</td>
+                  </motion.tr>
                 ))}
               </tbody>
             </table>

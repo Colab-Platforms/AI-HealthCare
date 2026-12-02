@@ -1,3 +1,4 @@
+import { motion } from "framer-motion";
 import { useMemo, useState } from "react";
 import { History, ChevronLeft, ChevronRight } from "lucide-react";
 import SEO from "../../hooks/useSEO";
@@ -14,11 +15,11 @@ const RESULT = {
 };
 
 const field =
-  "h-10 px-3 bg-white border border-tk-line rounded-xl text-sm font-medium text-tk-ink focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 transition-all";
+  "h-10 px-3 bg-tk-card border border-tk-line rounded-xl text-sm font-medium text-tk-ink focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 transition-all";
 
 const when = (d) => new Date(d).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export default function MyActivity() {
+export default function MyActivity({ title = "My Activity", subtitle = "Everything you did in the admin panel, saved permanently", showRole = false }) {
   const [module, setModule] = useState("");
   const [result, setResult] = useState("");
   const [page, setPage] = useState(1);
@@ -31,13 +32,13 @@ export default function MyActivity() {
       <SEO pageName="myActivity" />
       <PageHeader
         icon={History}
-        title="My Activity"
-        subtitle="Everything you did in the admin panel, saved permanently"
+        title={title}
+        subtitle={subtitle}
         actions={
           <>
             <select aria-label="Filter by module" value={module} onChange={(e) => { setModule(e.target.value); setPage(1); }} className={field}>
               <option value="">All modules</option>
-              {["food_database", "health_profiles", "users", "user_analytics", "regional"].map((m) => (
+              {["food_cache", "food_database", "users", "reports", "subscriptions", "supplements", "shop", "health_profiles"].map((m) => (
                 <option key={m} value={m}>{m.replace(/_/g, " ")}</option>
               ))}
             </select>
@@ -49,34 +50,35 @@ export default function MyActivity() {
         }
       />
 
-      <div className="bg-white rounded-3xl border border-tk-line overflow-hidden">
+      <div className="bg-tk-card rounded-3xl border border-tk-line overflow-hidden">
         {loading && !data ? (
           <div className="p-5 space-y-3">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12 rounded-xl" />)}</div>
         ) : error ? (
           <div className="p-6"><ErrorState message={error} onRetry={reload} /></div>
         ) : data.items.length === 0 ? (
-          <div className="py-16"><EmptyState title="No activity yet" hint="Views, requests and decisions you make will be listed here." /></div>
+          <div className="py-16"><EmptyState title="No activity yet" hint="Edits made in the admin panels will be listed here." /></div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left min-w-[780px]">
               <thead>
-                <tr className="bg-tk-bg border-b border-tk-line">
-                  {["When", "Action", "Module", "Reason", "Result"].map((h) => (
+                <tr className="bg-tk-inset border-b border-tk-line">
+                  {["When", ...(showRole ? ["Who"] : []), "Action", "Module", "Reason", "Result"].map((h) => (
                     <th key={h} scope="col" className="px-6 py-3.5 text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((a) => (
-                  <tr key={a._id} className="border-b border-tk-line last:border-0">
-                    <td className="px-6 py-3 text-sm text-slate-600 whitespace-nowrap">{when(a.at)}</td>
+                {data.items.map((a, i) => (
+                  <motion.tr initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: Math.min(i, 10) * 0.035 }} key={a._id} className="border-b border-tk-line last:border-0">
+                    <td className="px-6 py-3 text-sm text-tk-body whitespace-nowrap">{when(a.at)}</td>
+                    {showRole && <td className="px-6 py-3 text-sm"><span className="font-semibold text-tk-ink">{a.actorId?.name || a.actorId?.email || "–"}</span> <span className="text-tk-muted capitalize">· {a.actorRole === "takeadmin" ? "tech admin" : a.actorRole}</span></td>}
                     <td className="px-6 py-3 text-sm font-bold text-tk-ink">{a.action}</td>
-                    <td className="px-6 py-3 text-sm font-semibold text-slate-700 capitalize">{(a.module || "–").replace(/_/g, " ")}</td>
-                    <td className="px-6 py-3 text-sm text-slate-600 max-w-[320px] truncate" title={a.reason}>{a.reason || "–"}</td>
+                    <td className="px-6 py-3 text-sm font-semibold text-tk-body capitalize">{(a.module || "–").replace(/_/g, " ")}</td>
+                    <td className="px-6 py-3 text-sm text-tk-body max-w-[320px] truncate" title={a.reason}>{a.reason || "–"}</td>
                     <td className="px-6 py-3">
-                      <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${RESULT[a.result] || "bg-slate-100 text-slate-600"}`}>{a.result}</span>
+                      <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold capitalize ${RESULT[a.result] || "bg-tk-soft text-tk-body"}`}>{a.result}</span>
                     </td>
-                  </tr>
+                  </motion.tr>
                 ))}
               </tbody>
             </table>

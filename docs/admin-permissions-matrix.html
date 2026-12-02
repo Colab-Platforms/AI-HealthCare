@@ -51,12 +51,12 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Who can do what: Admin, Take Admin, Super Admin</h1>
+  <h1>Who can do what: Admin, Tech Admin, Super Admin</h1>
   <p class="sub">From the three Take Health admin documents (section 9.3 permission table). Version 1.0, 20 Nov 2026.</p>
 
   <div class="roles">
     <div class="role r-admin"><h3>Admin</h3><p>Runs daily work: users, support tickets, report status.</p><span class="badge" style="background:#e5edff;color:#205AE2">Cannot approve anything</span></div>
-    <div class="role r-take"><h3>Take Admin</h3><p>Runs growth: analytics, campaigns, food drafts, management reports.</p><span class="badge" style="background:var(--mint);color:#1E8E76">Cannot approve anything</span></div>
+    <div class="role r-take"><h3>Tech Admin</h3><p>Runs growth: analytics, campaigns, food drafts, management reports.</p><span class="badge" style="background:var(--mint);color:#1E8E76">Cannot approve anything</span></div>
     <div class="role r-super"><h3>Super Admin</h3><p>Controls the platform: approvals, admins, roles, security, AI settings.</p><span class="badge" style="background:#0B1B3A;color:#fff">Only role that approves</span></div>
   </div>
 
@@ -76,7 +76,7 @@
       <h3>Edit directly (no approval)</h3>
       <ul>
         <li><b>Admin:</b> only support tickets assigned to them (status, reply).</li>
-        <li><b>Take Admin:</b> all permitted support tickets.</li>
+        <li><b>Tech Admin:</b> all permitted support tickets.</li>
         <li><b>Super Admin:</b> users, regional settings, food database, AI settings, support tickets, system settings. Their own high-risk edits still need a second Super Admin.</li>
       </ul>
     </div>
@@ -84,7 +84,7 @@
       <h3>Delete</h3>
       <ul>
         <li><span class="no">Admin: never directly.</span> Can only <b>request</b> a user or food deletion.</li>
-        <li><span class="no">Take Admin: never directly.</span> Can only <b>request</b> a food or user deletion.</li>
+        <li><span class="no">Tech Admin: never directly.</span> Can only <b>request</b> a food or user deletion.</li>
         <li><span class="yes">Super Admin:</span> can delete after the approval rules. Permanent deletion needs extra confirmation, and a second Super Admin for high-risk items.</li>
       </ul>
     </div>
@@ -104,7 +104,7 @@
   <h2>2. Full permission table</h2>
   <div class="tablewrap">
   <table>
-    <thead><tr><th>Feature</th><th class="a">Admin</th><th class="t">Take Admin</th><th class="s">Super Admin</th></tr></thead>
+    <thead><tr><th>Feature</th><th class="a">Admin</th><th class="t">Tech Admin</th><th class="s">Super Admin</th></tr></thead>
     <tbody>
       <tr><th>Dashboard</th>
         <td><span class="chip VIEW">VIEW</span><small>own area only</small></td>
@@ -183,7 +183,7 @@
         <td><span class="chip CREATE">CREATE</span><span class="chip VIEW">VIEW</span><small>own only</small></td>
         <td><span class="chip VIEW">VIEW</span><span class="chip APPROVE">APPROVE</span><small>approve, reject or ask for changes</small></td></tr>
       <tr><th>System configuration</th>
-        <td><span class="chip NO">NO ACCESS</span></td><td><span class="chip NO">NO ACCESS</span></td>
+
         <td><span class="chip VIEW">VIEW</span><span class="chip EDIT">EDIT</span><small>security, APIs, retention</small></td></tr>
     </tbody>
   </table>

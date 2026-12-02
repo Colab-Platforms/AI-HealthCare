@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import SEO from "../../hooks/useSEO";
 import { adminV1Service } from "../../services/api";
 import { KpiCard, ChartCard, EmptyState } from "../../components/admin/AdminUI";
-import { CHART_COLORS, BRAND, container, riseIn } from "../../components/admin/adminTheme";
+import { CHART_COLORS, BRAND, container, riseIn, inView } from "../../components/admin/adminTheme";
 import { useApi } from "../../components/admin/useApi";
 import { Page, PageHeader, DateRange, LoadingGrid, ErrorState, PrivacyNote } from "../../components/admin/TakeAdminKit";
 
@@ -24,7 +24,7 @@ function HBar({ rows, color = BRAND.blue, onPick, activeName }) {
           <Tooltip cursor={{ fill: "rgba(32,90,226,0.06)" }} formatter={(v) => [v.toLocaleString(), "Users"]} />
           <Bar dataKey="value" radius={[0, 8, 8, 0]} barSize={20} isAnimationActive={!reduce} animationDuration={900} onClick={onPick ? (d) => onPick(d.name) : undefined} cursor={onPick ? "pointer" : undefined} label={{ position: "right", fontSize: 12, fontWeight: 700, fill: "#0B1B3A" }}>
             {rows.map((r) => (
-              <Cell key={r.name} fill={activeName && r.name !== activeName ? "#C9D6F7" : color} />
+              <Cell key={r.name} fill={activeName && r.name !== activeName ? "#cbd5e1" : color} />
             ))}
           </Bar>
         </BarChart>
@@ -53,7 +53,7 @@ function Donut({ rows }) {
           <li key={r.name} className="flex items-center justify-between gap-3 text-sm">
             <span className="flex items-center gap-2.5 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
-              <span className="font-semibold text-slate-700 capitalize truncate">{r.name}</span>
+              <span className="font-semibold text-tk-body capitalize truncate">{r.name}</span>
             </span>
             <span className="font-extrabold text-tk-ink">{r.value.toLocaleString()}</span>
           </li>
@@ -88,7 +88,7 @@ export default function TakeAdminRegional() {
               value={state}
               onChange={(e) => setState(e.target.value)}
               aria-label="Filter by state"
-              className="h-11 px-3.5 bg-white border border-tk-line rounded-xl text-sm font-semibold text-tk-ink focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 cursor-pointer"
+              className="h-11 px-3.5 bg-tk-card border border-tk-line rounded-xl text-sm font-semibold text-tk-ink focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 cursor-pointer"
             >
               <option value="">All states</option>
               {stateOptions.map((s) => (
@@ -106,7 +106,7 @@ export default function TakeAdminRegional() {
       ) : detail.error ? (
         <ErrorState message={detail.error} onRetry={detail.reload} />
       ) : d?.hidden ? (
-        <div className="bg-white border border-tk-line rounded-3xl py-14">
+        <div className="bg-tk-card border border-tk-line rounded-3xl py-14">
           <EmptyState title={`${d.state}: details hidden`} hint={d.message} />
         </div>
       ) : (
@@ -122,9 +122,9 @@ export default function TakeAdminRegional() {
           </motion.div>
 
           {d.coverage.pctWithState < 70 && (
-            <motion.div variants={riseIn} className="flex items-start gap-3 p-4 rounded-2xl bg-tk-warn/15 border border-tk-warn/30">
+            <motion.div variants={riseIn} {...inView} className="flex items-start gap-3 p-4 rounded-2xl bg-tk-warn/15 border border-tk-warn/30">
               <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-              <p className="text-sm text-slate-700">
+              <p className="text-sm text-tk-body">
                 Only <b>{d.coverage.pctWithState}%</b> of users have a state saved, so these charts show a partial picture. Asking for the state at sign-up
                 would make regional numbers reliable.
               </p>
@@ -151,7 +151,7 @@ export default function TakeAdminRegional() {
             )}
 
             <ChartCard title="Not collected yet" subtitle="Needs new tracking before it can be shown">
-              <ul className="space-y-2.5 text-sm text-slate-700">
+              <ul className="space-y-2.5 text-sm text-tk-body">
                 {["Most-logged foods per state", "Food suggestion acceptance per state", "Verified-food coverage per state"].map((t) => (
                   <li key={t} className="flex items-center gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-tk-muted" /> {t}

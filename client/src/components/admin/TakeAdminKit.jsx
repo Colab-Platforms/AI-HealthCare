@@ -2,11 +2,11 @@ import { motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, EyeOff, RefreshCcw, ShieldCheck } from "lucide-react";
 import { CalendarDays } from "lucide-react";
 import { Skeleton } from "./AdminUI";
-import { container, riseIn } from "./adminTheme";
+import { container, riseIn, inView } from "./adminTheme";
 
 export function PageHeader({ icon: Icon, title, subtitle, actions }) {
   return (
-    <motion.div variants={riseIn} className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+    <motion.div variants={riseIn} {...inView} className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
       <div className="flex items-center gap-3.5">
         {Icon && (
           <div className="w-12 h-12 rounded-2xl bg-tk-blue grid place-items-center shadow-[0_10px_24px_-8px_rgba(32,90,226,0.55)]">
@@ -26,7 +26,7 @@ export function PageHeader({ icon: Icon, title, subtitle, actions }) {
 export function Page({ children }) {
   return (
     <div className="p-6 md:p-8 space-y-6 w-full max-w-[1500px] mx-auto">
-      <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
+      <motion.div className="space-y-6">
         {children}
       </motion.div>
     </div>
@@ -35,7 +35,7 @@ export function Page({ children }) {
 
 export function DateRange({ start, end, onStart, onEnd }) {
   const field =
-    "group flex items-center gap-2 bg-white rounded-xl pl-3 pr-2 py-2 border border-tk-line hover:border-tk-action " +
+    "group flex items-center gap-2 bg-tk-card rounded-xl pl-3 pr-2 py-2 border border-tk-line hover:border-tk-action " +
     "focus-within:border-tk-blue focus-within:ring-4 focus-within:ring-tk-blue/10 transition-all";
   const input = "text-sm font-semibold text-tk-ink bg-transparent focus:outline-none cursor-pointer w-[8.5rem]";
   return (
@@ -70,7 +70,7 @@ export function LoadingGrid({ cards = 4, tall = true }) {
 
 export function ErrorState({ message, onRetry }) {
   return (
-    <div className="bg-white border border-tk-error/25 rounded-3xl p-8 text-center">
+    <div className="bg-tk-card border border-tk-error/25 rounded-3xl p-8 text-center">
       <AlertTriangle className="w-8 h-8 text-tk-error mx-auto mb-3" />
       <p className="font-bold text-tk-ink">Couldn't load this data</p>
       <p className="text-sm text-tk-muted mt-1">{message}</p>
@@ -83,12 +83,12 @@ export function ErrorState({ message, onRetry }) {
   );
 }
 
-/** Reminder shown on every Take Admin analytics screen. */
+/** Reminder shown on every Tech Admin analytics screen. */
 export function PrivacyNote({ minGroup = 10 }) {
   return (
-    <motion.div variants={riseIn} className="flex items-start gap-3 p-4 rounded-2xl bg-tk-teal-soft border border-tk-teal/15">
-      <ShieldCheck className="w-5 h-5 text-tk-teal shrink-0 mt-0.5" />
-      <p className="text-sm text-slate-700">
+    <motion.div variants={riseIn} {...inView} className="flex items-start gap-3 p-4 rounded-2xl bg-tk-blue/5 border border-tk-blue/15">
+      <ShieldCheck className="w-5 h-5 text-tk-blue shrink-0 mt-0.5" />
+      <p className="text-sm text-tk-body">
         <b className="text-tk-ink">Group totals only.</b> No names, contacts or health values are shown. Any group with fewer than{" "}
         {minGroup} users is hidden to protect privacy.
       </p>

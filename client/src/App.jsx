@@ -14,6 +14,7 @@ import Register from "./pages/Register";
 import LandingPage from "./pages/LandingPage";
 import UpdatedLandingPage from "./pages/UpdatedLandingPage";
 import WaitlistPage from "./pages/Waitlist";
+const AdminLogin = lazy(() => import("./pages/AdminLogin"));
 import WaitlistThankYou from "./pages/WaitlistThankYou";
 import WaitlistJoin from "./pages/WaitlistJoin";
 import HelpWidget from "./components/HelpWidget";
@@ -37,13 +38,14 @@ const CreatorApply = lazy(() => import("./pages/CreatorApply"));
 const PrivateApp = lazy(() => import("./PrivateApp"));
 
 export default function App() {
-  const { user, isAdmin, isTakeAdmin, isDoctor } = useAuth();
+  const { user, isAdmin, isTakeAdmin, isSuperAdmin, isDoctor } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const getLoginRedirect = () => {
     if (!user) return <Navigate to="/waitlist" replace />;
-    if (isTakeAdmin()) return <Navigate to="/take-admin" />;
+    if (isTakeAdmin()) return <Navigate to="/tech-admin" />;
+    if (isSuperAdmin()) return <Navigate to="/super-admin" />;
     if (isAdmin()) return <Navigate to="/admin" />;
     return <Navigate to="/dashboard" />;
   };
@@ -125,6 +127,7 @@ export default function App() {
           />
           <Route path="/about" element={<AboutUs />} />
           <Route path="/waitlist" element={<WaitlistPage />} />
+          <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/waitlist/join" element={<WaitlistJoin />} />
           <Route path="/waitlist/thank-you" element={<WaitlistThankYou />} />
           <Route path="/login" element={user ? getLoginRedirect() : <Login />} />

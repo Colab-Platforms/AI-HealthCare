@@ -19,7 +19,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import toast from "react-hot-toast";
 import SEO from "../hooks/useSEO";
 import { Skeleton, EmptyState } from "../components/admin/AdminUI";
-import { EASE, container, riseIn } from "../components/admin/adminTheme";
+import { EASE, container, riseIn, inView } from "../components/admin/adminTheme";
 
 const STATUS_TABS = [
   { value: "", label: "All" },
@@ -33,7 +33,7 @@ const STATUS_STYLE = {
   open: { chip: "bg-tk-blue/10 text-tk-blue", Icon: AlertCircle, label: "Open" },
   in_progress: { chip: "bg-tk-warn/20 text-amber-700", Icon: Clock, label: "In progress" },
   resolved: { chip: "bg-tk-teal-soft text-tk-teal", Icon: CheckCircle2, label: "Resolved" },
-  closed: { chip: "bg-slate-100 text-slate-600", Icon: XCircle, label: "Closed" },
+  closed: { chip: "bg-tk-soft text-tk-body", Icon: XCircle, label: "Closed" },
 };
 
 const CATEGORY_STYLE = {
@@ -41,11 +41,11 @@ const CATEGORY_STYLE = {
   feature_request: "bg-tk-info/15 text-sky-700",
   general_help: "bg-tk-blue/10 text-tk-blue",
   account_issue: "bg-tk-warn/20 text-amber-700",
-  other: "bg-slate-100 text-slate-600",
+  other: "bg-tk-soft text-tk-body",
 };
 
 const fieldCls =
-  "w-full px-3.5 py-2.5 bg-white border border-tk-line rounded-xl text-sm font-medium text-tk-ink " +
+  "w-full px-3.5 py-2.5 bg-tk-card border border-tk-line rounded-xl text-sm font-medium text-tk-ink " +
   "focus:outline-none focus:border-tk-blue focus:ring-4 focus:ring-tk-blue/10 transition-all";
 
 function StatusPill({ status }) {
@@ -148,9 +148,9 @@ export default function AdminSupport() {
     <div className="p-6 md:p-8 space-y-6 max-w-[1400px] mx-auto">
       <SEO pageName="adminSupport" />
 
-      <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
+      <motion.div className="space-y-6">
         {/* Header */}
-        <motion.div variants={riseIn} className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <motion.div variants={riseIn} {...inView} className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-tk-blue grid place-items-center shadow-[0_10px_24px_-8px_rgba(32,90,226,0.55)]">
               <MessageSquare className="w-6 h-6 text-white" />
@@ -183,7 +183,7 @@ export default function AdminSupport() {
               disabled={loading}
               title="Refresh"
               aria-label="Refresh tickets"
-              className="w-11 h-11 grid place-items-center rounded-xl bg-white border border-tk-line text-tk-muted hover:text-tk-blue hover:border-tk-action transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20"
+              className="w-11 h-11 grid place-items-center rounded-xl bg-tk-card border border-tk-line text-tk-muted hover:text-tk-blue hover:border-tk-action transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20"
             >
               <RefreshCcw className={`w-4 h-4 ${loading ? "animate-spin text-tk-blue" : ""}`} />
             </motion.button>
@@ -191,7 +191,7 @@ export default function AdminSupport() {
         </motion.div>
 
         {/* Status tabs */}
-        <motion.div variants={riseIn} role="tablist" aria-label="Filter by status" className="flex flex-wrap gap-1.5 p-1.5 bg-white border border-tk-line rounded-2xl w-fit">
+        <motion.div variants={riseIn} {...inView} role="tablist" aria-label="Filter by status" className="flex flex-wrap gap-1.5 p-1.5 bg-tk-card border border-tk-line rounded-2xl w-fit">
           {STATUS_TABS.map((t) => {
             const active = filters.status === t.value;
             return (
@@ -225,16 +225,16 @@ export default function AdminSupport() {
           {loading ? (
             [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[104px] rounded-2xl" />)
           ) : tickets.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-tk-line py-14">
+            <div className="bg-tk-card rounded-3xl border border-tk-line py-14">
               <EmptyState title="No tickets found" hint="Try a different status or category." />
             </div>
           ) : (
-            <motion.ul variants={container} initial="hidden" animate="show" className="space-y-3">
+            <motion.ul key={`${filters.status}-${filters.category}-${page}`} className="space-y-3">
               {tickets.map((ticket) => (
-                <motion.li key={ticket._id} variants={riseIn}>
+                <motion.li key={ticket._id} variants={riseIn} {...inView}>
                   <button
                     onClick={() => setSelectedTicket(ticket)}
-                    className="group w-full text-left bg-white p-5 rounded-2xl border border-tk-line
+                    className="group w-full text-left bg-tk-card p-5 rounded-2xl border border-tk-line
                       hover:border-tk-action hover:shadow-[0_12px_28px_-14px_rgba(32,90,226,0.35)] hover:-translate-y-0.5
                       transition-all duration-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20"
                   >
@@ -249,7 +249,7 @@ export default function AdminSupport() {
                         </h3>
                         <p className="text-sm text-tk-muted line-clamp-1 mt-0.5">{ticket.message}</p>
                         <p className="mt-2.5 text-xs text-tk-muted flex items-center gap-2">
-                          <span className="font-semibold text-slate-600">{ticket.user?.name || "Unknown"}</span>
+                          <span className="font-semibold text-tk-body">{ticket.user?.name || "Unknown"}</span>
                           <span aria-hidden>•</span>
                           <span>{new Date(ticket.createdAt).toLocaleDateString()}</span>
                         </p>
@@ -271,7 +271,7 @@ export default function AdminSupport() {
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <motion.div variants={riseIn} className="flex items-center justify-between p-3.5 bg-white rounded-2xl border border-tk-line">
+          <motion.div variants={riseIn} {...inView} className="flex items-center justify-between p-3.5 bg-tk-card rounded-2xl border border-tk-line">
             <span className="text-sm font-semibold text-tk-muted">
               Page {page} of {totalPages}
             </span>
@@ -306,7 +306,7 @@ export default function AdminSupport() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedTicket(null)}
-              className="fixed inset-0 z-[60] bg-tk-ink/40 backdrop-blur-[2px]"
+              className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[2px]"
             />
             <motion.aside
               key="drawer"
@@ -317,7 +317,7 @@ export default function AdminSupport() {
               animate={reduce ? { opacity: 1 } : { x: 0 }}
               exit={reduce ? { opacity: 0 } : { x: "100%" }}
               transition={{ duration: 0.3, ease: EASE }}
-              className="fixed inset-y-0 right-0 z-[70] w-full max-w-[520px] bg-white shadow-2xl flex flex-col"
+              className="fixed inset-y-0 right-0 z-[70] w-full max-w-[520px] bg-tk-panel border-l border-tk-line shadow-2xl flex flex-col"
             >
               <div className="shrink-0 px-6 py-5 bg-tk-blue text-white flex items-start justify-between gap-4">
                 <div>
@@ -327,7 +327,7 @@ export default function AdminSupport() {
                 <button
                   onClick={() => setSelectedTicket(null)}
                   aria-label="Close"
-                  className="w-9 h-9 grid place-items-center rounded-xl hover:bg-white/15 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-white/30"
+                  className="w-9 h-9 grid place-items-center rounded-xl hover:bg-slate-200 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-white/30"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -346,8 +346,8 @@ export default function AdminSupport() {
 
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted mb-1.5">Message</p>
-                  <div className="bg-tk-bg p-4 rounded-2xl border border-tk-line">
-                    <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">{selectedTicket.message}</p>
+                  <div className="bg-tk-inset p-4 rounded-2xl border border-tk-line">
+                    <p className="text-sm text-tk-body whitespace-pre-wrap leading-relaxed">{selectedTicket.message}</p>
                   </div>
                 </div>
 
@@ -372,7 +372,7 @@ export default function AdminSupport() {
                 {selectedTicket.adminResponse && (
                   <div className="bg-tk-teal-soft border border-tk-teal/20 rounded-2xl p-4">
                     <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-teal mb-1.5">Previous response</p>
-                    <p className="text-sm text-slate-800 whitespace-pre-wrap">{selectedTicket.adminResponse}</p>
+                    <p className="text-sm text-tk-body whitespace-pre-wrap">{selectedTicket.adminResponse}</p>
                     {selectedTicket.respondedAt && (
                       <p className="text-xs text-tk-teal mt-2 font-medium">
                         Responded {new Date(selectedTicket.respondedAt).toLocaleString()}
@@ -410,7 +410,7 @@ export default function AdminSupport() {
                 </div>
               </div>
 
-              <div className="shrink-0 p-5 border-t border-tk-line bg-white">
+              <div className="shrink-0 p-5 border-t border-tk-line bg-tk-card">
                 <motion.button
                   whileTap={reduce ? undefined : { scale: 0.98 }}
                   onClick={handleRespond}

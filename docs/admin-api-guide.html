@@ -56,15 +56,15 @@
   <nav>
     <a href="#flow">Approval flow</a>
     <a href="#admin">Admin panel</a>
-    <a href="#take">Take Admin panel</a>
+    <a href="#take">Tech Admin panel</a>
     <a href="#super">Super Admin panel</a>
     <a href="#errors">Errors</a>
   </nav>
 
   <h2 id="flow">1. How the approval flow works (the core idea)</h2>
-  <div class="note">An Admin or Take Admin never changes sensitive data directly. They send a <b>request</b>. Only the Super Admin can approve it. The real record changes only after approval.</div>
+  <div class="note">An Admin or Tech Admin never changes sensitive data directly. They send a <b>request</b>. Only the Super Admin can approve it. The real record changes only after approval.</div>
   <div class="flow">
-    <div class="step"><b class="n">1</b><div><span class="who">Admin / Take Admin</span>Sends <code>POST /requests</code> with module, record id, new value and a reason.<small>Server saves the old value and sets status <b>pending_approval</b>. The real data is unchanged.</small></div></div>
+    <div class="step"><b class="n">1</b><div><span class="who">Admin / Tech Admin</span>Sends <code>POST /requests</code> with module, record id, new value and a reason.<small>Server saves the old value and sets status <b>pending_approval</b>. The real data is unchanged.</small></div></div>
     <div class="step"><b class="n">2</b><div><span class="who">Super Admin</span>Opens <code>GET /requests?status=pending_approval</code> then <code>GET /requests/:id</code>.<small>Sees old value and new value side by side, who asked, and why.</small></div></div>
     <div class="step"><b class="n">3</b><div><span class="who">Super Admin</span>Chooses one: <b>Approve</b>, <b>Reject</b> (reason required) or <b>Request changes</b>.</div></div>
     <div class="step"><b class="n">4</b><div><span class="who">Server checks</span>Approver is not the requester. Record has not changed since the request. High-risk actions need a second, different Super Admin.</div></div>
@@ -187,9 +187,9 @@
     <tr><td>Export request</td><td><code>POST /v1/exports</code></td><td><span class="tag PLANNED">PLANNED</span></td><td>Masked export only</td></tr>
   </table></div>
 
-  <h2 id="take">3. Take Admin panel (<code>/take-admin</code>, role <code>takeadmin</code>)</h2>
+  <h2 id="take">3. Tech Admin panel (<code>/tech-admin</code>, role <code>takeadmin</code>)</h2>
   <p class="sub">Business growth: analytics, campaigns and food drafts. Sees group totals only, never one patient's clinical data. Groups smaller than 10 users are hidden.</p>
-  <div class="note">Take Admin uses the same request APIs as Admin: <code>POST /requests</code>, <code>GET /requests</code>, <code>GET /requests/:id</code>, <code>POST /requests/:id/cancel</code>, <code>GET /audit-logs</code> and <code>GET /me/permissions</code>. See section 2 for request and response. The difference is what they send:</div>
+  <div class="note">Tech Admin uses the same request APIs as Admin: <code>POST /requests</code>, <code>GET /requests</code>, <code>GET /requests/:id</code>, <code>POST /requests/:id/cancel</code>, <code>GET /audit-logs</code> and <code>GET /me/permissions</code>. See section 2 for request and response. The difference is what they send:</div>
 
   <details>
     <summary><span class="m POST">POST</span><span class="path">/requests</span> (food draft)<span class="tag BUILT">BUILT</span><span class="desc">Add, fix or delete a food item. Super Admin approves before it is published.</span></summary>
@@ -227,7 +227,7 @@
     { "_id": "6660aa11...", "requesterId": { "name": "Admin A", "role": "admin" },
       "module": "health_profiles", "action": "edit", "priority": "normal",
       "status": "pending_approval", "submittedAt": "2026-11-23T10:30:00.000Z" },
-    { "_id": "6660bb22...", "requesterId": { "name": "Take Admin B", "role": "takeadmin" },
+    { "_id": "6660bb22...", "requesterId": { "name": "Tech Admin B", "role": "takeadmin" },
       "module": "food_database", "action": "delete", "priority": "high",
       "highRisk": true, "status": "pending_approval" }
   ],

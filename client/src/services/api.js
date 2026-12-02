@@ -99,9 +99,15 @@ let _refreshing = null; // singleton promise — prevents parallel refresh storm
 // register fire on every load). Clear the session either way, but only send
 // people to /login from pages that actually need it — never from the landing page.
 const redirectToLoginIfPrivate = () => {
-  if (!isPublicPath(window.location.pathname)) {
-    window.location.href = '/login';
+  const path = window.location.pathname;
+  if (isPublicPath(path)) return;
+  // Staff panels have their own sign-in page; send them back to the matching tab.
+  if (/^\/(admin|tech-admin|super-admin)(\/|$)/.test(path)) {
+    const role = path.startsWith('/super-admin') ? 'super' : path.startsWith('/tech-admin') ? 'take' : 'admin';
+    window.location.href = `/admin-login?role=${role}`;
+    return;
   }
+  window.location.href = '/login';
 };
 
 api.interceptors.response.use(
@@ -551,7 +557,7 @@ export const shopAdminService = {
 };
 
 
-// Three-level admin API (Admin / Take Admin / Super Admin): analytics, approval requests, audit log.
+// Three-level admin API (Admin / Tech Admin / Super Admin): analytics, approval requests, audit log.
 export const adminV1Service = {
   permissions: () => api.get('admin/v1/me/permissions'),
 

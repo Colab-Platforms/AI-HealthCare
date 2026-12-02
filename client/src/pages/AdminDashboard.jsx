@@ -33,7 +33,7 @@ import {
   Skeleton,
   EmptyState,
 } from "../components/admin/AdminUI";
-import { BRAND, CHART_COLORS, container, riseIn } from "../components/admin/adminTheme";
+import { BRAND, CHART_COLORS, container, riseIn, inView } from "../components/admin/adminTheme";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -48,7 +48,7 @@ const systemHubs = [
 
 function DateField({ value, onChange, label }) {
   return (
-    <label className="group flex items-center gap-2 bg-white rounded-xl pl-3 pr-2 py-2 border border-tk-line
+    <label className="group flex items-center gap-2 bg-tk-card rounded-xl pl-3 pr-2 py-2 border border-tk-line
       hover:border-tk-action focus-within:border-tk-blue focus-within:ring-4 focus-within:ring-tk-blue/10 transition-all">
       <CalendarDays className="w-4 h-4 text-tk-muted group-focus-within:text-tk-blue transition-colors" />
       <span className="sr-only">{label}</span>
@@ -67,7 +67,7 @@ function DateField({ value, onChange, label }) {
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl bg-white border border-tk-line shadow-lg px-3.5 py-2.5 text-xs">
+    <div className="rounded-xl bg-tk-panel border border-tk-line shadow-xl px-3.5 py-2.5 text-xs">
       <p className="font-bold text-tk-ink mb-1.5">{label}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="flex items-center gap-2 font-semibold" style={{ color: p.color }}>
@@ -158,12 +158,12 @@ export default function AdminDashboard() {
       variants={container}
       initial="hidden"
       animate="show"
-      className="p-6 md:p-8 space-y-8 w-full mx-auto bg-tk-bg min-h-full"
+      className="p-6 md:p-8 space-y-8 w-full mx-auto bg-tk-inset min-h-full"
     >
       <SEO pageName="adminDashboard" />
 
       {/* Header */}
-      <motion.div variants={riseIn} className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
+      <motion.div variants={riseIn} {...inView} className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
         <div>
           <h1 className="text-[26px] font-extrabold tracking-tight text-tk-ink">Admin Overview</h1>
           <p className="text-sm text-tk-muted mt-0.5">System performance and user engagement metrics</p>
@@ -177,7 +177,7 @@ export default function AdminDashboard() {
       </motion.div>
 
       {/* Quick links */}
-      <motion.div variants={riseIn} className="flex flex-wrap gap-2">
+      <motion.div variants={riseIn} {...inView} className="flex flex-wrap gap-2">
         {systemHubs.map((hub) => (
           <motion.button
             key={hub.path}
@@ -185,7 +185,7 @@ export default function AdminDashboard() {
             whileHover={reduce ? undefined : { y: -2 }}
             whileTap={reduce ? undefined : { scale: 0.97 }}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold
-              bg-white text-tk-blue border border-tk-blue/20 hover:bg-tk-blue hover:text-white hover:border-tk-blue
+              bg-tk-card text-tk-blue border border-tk-blue/20 hover:bg-tk-blue hover:text-white hover:border-tk-blue
               focus:outline-none focus-visible:ring-4 focus-visible:ring-tk-blue/20 transition-colors"
           >
             <hub.icon className="w-3.5 h-3.5" />
@@ -227,9 +227,9 @@ export default function AdminDashboard() {
                     <stop offset="95%" stopColor={BRAND.teal} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E3EAF0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#6B7794" }} />
-                <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#6B7794" }} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5eaf2" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#64748b" }} />
+                <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#64748b" }} />
                 <Tooltip content={<ChartTooltip />} cursor={{ stroke: BRAND.action, strokeDasharray: "4 4" }} />
                 <Area
                   type="monotone"

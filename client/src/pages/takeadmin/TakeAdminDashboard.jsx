@@ -16,7 +16,7 @@ const shortDate = (s) => new Date(s).toLocaleDateString(undefined, { day: "2-dig
 function Tip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl bg-white border border-tk-line shadow-lg px-3.5 py-2.5 text-xs">
+    <div className="rounded-xl bg-tk-panel border border-tk-line shadow-xl px-3.5 py-2.5 text-xs">
       <p className="font-bold text-tk-ink mb-1.5">{shortDate(label)}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="flex items-center gap-2 font-semibold" style={{ color: p.color }}>
@@ -41,9 +41,9 @@ function TrendChart({ data, dataKey, name, color, gradId }) {
               <stop offset="95%" stopColor={color} stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E3EAF0" />
-          <XAxis dataKey="date" tickFormatter={shortDate} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#6B7794" }} minTickGap={24} />
-          <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#6B7794" }} />
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5eaf2" />
+          <XAxis dataKey="date" tickFormatter={shortDate} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#64748b" }} minTickGap={24} />
+          <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#64748b" }} />
           <Tooltip content={<Tip />} cursor={{ stroke: BRAND.action, strokeDasharray: "4 4" }} />
           <Area type="monotone" dataKey={dataKey} name={name} stroke={color} strokeWidth={3} fill={`url(#${gradId})`} isAnimationActive={!reduce} animationDuration={1100} dot={false} activeDot={{ r: 5, strokeWidth: 3, stroke: "#fff" }} />
         </AreaChart>
@@ -75,7 +75,7 @@ function RetentionHeatmap({ cohorts }) {
           {visible.map((c) => (
             <tr key={c.cohortStart}>
               <td className="px-2 py-1.5 font-semibold text-tk-ink whitespace-nowrap">{shortDate(c.cohortStart)}</td>
-              <td className="px-2 py-1.5 text-right text-slate-600 font-semibold">{c.size}</td>
+              <td className="px-2 py-1.5 text-right text-tk-body font-semibold">{c.size}</td>
               {Array.from({ length: maxWeeks }).map((_, i) => {
                 const v = c.weeks[i];
                 return (
@@ -85,7 +85,7 @@ function RetentionHeatmap({ cohorts }) {
                     ) : (
                       <div
                         className="h-9 rounded-lg grid place-items-center text-xs font-bold"
-                        style={{ backgroundColor: `rgba(32,90,226,${0.08 + (v / 100) * 0.85})`, color: v > 45 ? "#fff" : "#0B1B3A" }}
+                        style={{ backgroundColor: `rgba(32,90,226,${0.08 + (v / 100) * 0.85})`, color: v > 45 ? "#ffffff" : "#0B1B3A" }}
                         title={`${v}% active`}
                       >
                         {v}%

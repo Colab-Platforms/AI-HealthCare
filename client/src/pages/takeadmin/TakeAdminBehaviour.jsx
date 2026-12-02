@@ -2,7 +2,7 @@ import { Route, Sparkles, Flame, Repeat, AlertTriangle, MoonStar, Utensils, User
 import { motion, useReducedMotion } from "framer-motion";
 import SEO from "../../hooks/useSEO";
 import { adminV1Service } from "../../services/api";
-import { TONES, riseIn, container } from "../../components/admin/adminTheme";
+import { TONES, riseIn, container, inView } from "../../components/admin/adminTheme";
 import { AnimatedNumber } from "../../components/admin/AdminUI";
 import { useApi } from "../../components/admin/useApi";
 import { Page, PageHeader, LoadingGrid, ErrorState, PrivacyNote, HiddenValue } from "../../components/admin/TakeAdminKit";
@@ -33,13 +33,13 @@ export default function TakeAdminBehaviour() {
         <ErrorState message={error} onRetry={reload} />
       ) : (
         <>
-          <motion.div variants={riseIn} className="bg-white rounded-3xl border border-tk-line p-6 flex flex-col sm:flex-row sm:items-center gap-6">
+          <motion.div variants={riseIn} {...inView} className="bg-tk-card rounded-3xl border border-tk-line p-6 flex flex-col sm:flex-row sm:items-center gap-6">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted">Used the app on only one day (last 30 days)</p>
               <p className="mt-1 text-4xl font-extrabold tracking-tight text-tk-ink">{data.usedOncePct}%</p>
             </div>
             <div className="flex-1">
-              <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
+              <div className="h-3 rounded-full bg-tk-soft overflow-hidden">
                 <motion.div
                   initial={reduce ? false : { width: 0 }}
                   animate={{ width: `${data.usedOncePct}%` }}
@@ -60,9 +60,9 @@ export default function TakeAdminBehaviour() {
               return (
                 <motion.div
                   key={g.key}
-                  variants={riseIn}
+                  variants={riseIn} {...inView}
                   whileHover={reduce ? undefined : { y: -4 }}
-                  className="group bg-white rounded-2xl border border-tk-line p-5 hover:shadow-[0_12px_28px_-12px_rgba(32,90,226,0.25)] transition-shadow"
+                  className="group bg-tk-card rounded-2xl border border-tk-line p-5 hover:shadow-[0_12px_28px_-12px_rgba(32,90,226,0.25)] transition-shadow"
                 >
                   <div className="flex items-start justify-between">
                     <div className={`w-11 h-11 rounded-xl grid place-items-center ${t.tile}`}>
@@ -78,7 +78,7 @@ export default function TakeAdminBehaviour() {
                   </div>
                   <h3 className="mt-4 text-base font-bold text-tk-ink">{g.name}</h3>
                   <p className="text-sm text-tk-muted mt-0.5">{g.desc}</p>
-                  <p className="mt-3 pt-3 border-t border-tk-line text-xs text-slate-600">
+                  <p className="mt-3 pt-3 border-t border-tk-line text-xs text-tk-body">
                     <b className="text-tk-ink">Suggested action:</b> {g.action}
                   </p>
                 </motion.div>
