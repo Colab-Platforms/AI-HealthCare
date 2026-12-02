@@ -49,7 +49,6 @@ export const ADMIN_NAV_GROUPS = [
     items: [
       { path: "/admin/users", icon: Users, label: "Users" },
       { path: "/admin/activity", icon: Activity, label: "User Intelligence" },
-      { path: "/admin/creator-applications", icon: UserPlus, label: "Creator Applications" },
     ],
   },
   {
@@ -77,6 +76,7 @@ export const ADMIN_NAV_GROUPS = [
     title: "Operations",
     items: [
       { path: "/admin/support", icon: MessageCircle, label: "Support Tickets" },
+      { path: "/admin/notifications", icon: Bell, label: "Send Notification" },
       { path: "/admin/subscriptions", icon: CreditCard, label: "Subscriptions" },
       { path: "/admin/shop", icon: ShoppingBag, label: "Shop" },
       { path: "/admin/app-version", icon: Smartphone, label: "App Version" },
@@ -108,6 +108,7 @@ export const SUPER_ADMIN_NAV_GROUPS = [
     items: [
       { path: "/admin/users", icon: Users, label: "Users & Roles" },
       { path: "/admin/support", icon: MessageCircle, label: "Support Tickets" },
+      { path: "/admin/notifications", icon: Bell, label: "Send Notification" },
       { path: "/admin/food-data", icon: Utensils, label: "Food Data" },
       { path: "/admin/food-cache", icon: Utensils, label: "Food Database" },
       { path: "/admin/ai-usage", icon: Zap, label: "AI Usage & Cost" },
@@ -250,9 +251,9 @@ export default function AdminLayout({ children, navGroups = ADMIN_NAV_GROUPS, ho
       <div className="h-[72px] shrink-0 flex items-center justify-between px-4 border-b border-tk-line">
         <Link to={homePath} className="flex items-center min-w-0 overflow-hidden" aria-label="Take Health admin home">
           <img
-            src="https://cdn.shopify.com/s/files/1/0636/5226/6115/files/logo_with_text-1.png?v=1774261099"
+            src="/landing/logo_light.png"
             alt="Take Health"
-            className={`h-11 w-auto object-contain transition-opacity duration-200 ${railMode ? "opacity-0 w-0" : "opacity-100"}`}
+            className={`h-10 w-auto object-contain transition-opacity duration-200 ${railMode ? "opacity-0 w-0" : "opacity-100"}`}
           />
         </Link>
         <button

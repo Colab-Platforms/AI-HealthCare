@@ -142,7 +142,8 @@ export default function App() {
           <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/waitlist/join" element={<WaitlistJoin />} />
           <Route path="/waitlist/thank-you" element={<WaitlistThankYou />} />
-          <Route path="/login" element={user ? getLoginRedirect() : <Login />} />
+          {/* Patient login page removed: /login now shows the admin sign-in. */}
+          <Route path="/login" element={user ? getLoginRedirect() : <Navigate to="/admin-login" replace />} />
           <Route path="/register" element={<Navigate to="/waitlist" replace />} />
           {/* <Route path="/register" element={<Register />} /> */}
           <Route path="/how-it-works" element={<HowItWorks />} />

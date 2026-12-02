@@ -271,7 +271,7 @@ export default function AdminUsers() {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-tk-muted pointer-events-none" />
               <input
                 type="search"
-                placeholder="Search by name or email…"
+                placeholder="Search by name, email or phone…"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -413,14 +413,14 @@ export default function AdminUsers() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[860px]">
+              <table className="w-full text-left min-w-[1180px]">
                 <thead>
                   <tr className="bg-tk-inset border-b border-tk-line">
-                    {["User", "Age", "Gender", "Diabetic", "Role", "Registered", "Actions"].map((h, i) => (
+                    {["User", "Phone", "Location", "Age", "Gender", "Diabetic", "Plan", "Role", "Registered", "Actions"].map((h, i) => (
                       <th
                         key={h}
                         scope="col"
-                        className={`px-6 py-3.5 text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted ${i === 6 ? "text-right" : ""}`}
+                        className={`px-6 py-3.5 text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted ${i === 9 ? "text-right" : ""}`}
                       >
                         {h}
                       </th>
@@ -448,6 +448,10 @@ export default function AdminUsers() {
                           )}
                         </div>
                       </td>
+                      <td className="px-6 py-3.5 text-sm font-semibold text-tk-body whitespace-nowrap">{u.phone ? showPhone(u.phone) : ""}</td>
+                      <td className="px-6 py-3.5 text-sm text-tk-body">
+                        {[u.foodPreferences?.city, u.foodPreferences?.state].filter(Boolean).join(", ") || "–"}
+                      </td>
                       <td className="px-6 py-3.5 text-sm font-semibold text-tk-body">{u.profile?.age || "–"}</td>
                       <td className="px-6 py-3.5 text-sm font-semibold text-tk-body capitalize">{u.profile?.gender || "–"}</td>
                       <td className="px-6 py-3.5">
@@ -458,6 +462,9 @@ export default function AdminUsers() {
                         >
                           {u.profile?.isDiabetic === "yes" ? "Yes" : "No"}
                         </span>
+                      </td>
+                      <td className="px-6 py-3.5 text-sm font-semibold text-tk-body capitalize">
+                        {(u.subscription?.plan || "free").replace("_", " ")}
                       </td>
                       <td className="px-6 py-3.5">
                         <RolePill role={u.role} />

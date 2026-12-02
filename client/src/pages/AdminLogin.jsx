@@ -99,7 +99,7 @@ export default function AdminLogin() {
         className="relative w-full max-w-[460px] rounded-3xl bg-white border border-slate-200 p-8 sm:p-10 shadow-[0_24px_60px_-24px_rgba(32,90,226,0.28)]"
       >
         <div className="flex flex-col items-center text-center">
-          <img src="https://cdn.shopify.com/s/files/1/0636/5226/6115/files/logo_with_text-1.png?v=1774261099" alt="Take Health" className="h-14 w-auto object-contain" />
+          <img src="/landing/logo_light.png" alt="Take Health" className="h-14 w-auto object-contain" />
 
           <div role="tablist" aria-label="Choose panel" className="mt-6 grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100 w-full">
             {Object.entries(PANELS).map(([k, p]) => {

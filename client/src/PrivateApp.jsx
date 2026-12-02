@@ -17,6 +17,7 @@ const Layout = lazy(() => import("./components/Layout"));
 const AdminLayout = lazy(() => import("./components/admin/AdminLayout"));
 const AdminHome = lazy(() => import("./pages/AdminHome"));
 const SuperAdminLayout = lazy(() => import("./components/admin/SuperAdminLayout"));
+const AdminNotifications = lazy(() => import("./pages/AdminNotifications"));
 const SuperAdminDashboard = lazy(() => import("./pages/superadmin/SuperAdminDashboard"));
 const SuperAdminAdmins = lazy(() => import("./pages/superadmin/SuperAdminAdmins"));
 const TakeAdminLayout = lazy(() => import("./components/admin/TakeAdminLayout"));
@@ -54,7 +55,6 @@ const AdminFoodCache = lazy(() => import("./pages/AdminFoodCache"));
 const AdminActivity = lazy(() => import("./pages/UserActivity"));
 const AdminSupport = lazy(() => import("./pages/AdminSupport"));
 const AdminAIUsage = lazy(() => import("./pages/AdminAIUsage"));
-const AdminCreatorApplications = lazy(() => import("./pages/AdminCreatorApplications"));
 const AdminAppVersion = lazy(() => import("./pages/AdminAppVersion"));
 const AdminShop = lazy(() => import("./pages/AdminShop"));
 const AdminShopOrder = lazy(() => import("./pages/AdminShopOrder"));
@@ -765,6 +765,16 @@ export default function PrivateApp() {
                   </RoleRoute>
                 }
               />
+              <Route
+                path="/admin/notifications"
+                element={
+                  <RoleRoute roles={["admin", "superadmin"]}>
+                    <AdminLayout>
+                      <AdminNotifications />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
               {/* Tech Admin Routes */}
               <Route
                 path="/tech-admin"
@@ -974,16 +984,6 @@ export default function PrivateApp() {
                   <AdminRoute>
                     <AdminLayout>
                       <AdminAIUsage />
-                    </AdminLayout>
-                  </AdminRoute>
-                }
-              />
-              <Route
-                path="/admin/creator-applications"
-                element={
-                  <AdminRoute>
-                    <AdminLayout>
-                      <AdminCreatorApplications />
                     </AdminLayout>
                   </AdminRoute>
                 }
