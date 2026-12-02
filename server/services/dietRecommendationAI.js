@@ -330,6 +330,8 @@ function describeIssues(issues) {
     .join('\n');
 }
 
+const anthropicClient = require('../utils/anthropicClient');
+
 class DietRecommendationAI {
   constructor() {
     this.apiKey = process.env.ANTHROPIC_API_KEY;
@@ -356,14 +358,14 @@ class DietRecommendationAI {
       console.log(`🔄 DietAI | Model: ${currentModel} | Attempt: ${attempt + 1}/${MAX_RETRIES} | Tokens: ${payload.max_tokens}`);
 
       try {
-        const response = await axios.post(ANTHROPIC_API_URL, {
+        const response = await anthropicClient.postMessages({
           model: currentModel,
           max_tokens: payload.max_tokens,
           system: payload.system || '',
           messages: payload.messages.filter(m => m.role !== 'system'),
           temperature: payload.temperature || 0.3
         }, {
-          headers,
+          headers: { 'Connection': 'close' },
           timeout: 300000
         });
 
