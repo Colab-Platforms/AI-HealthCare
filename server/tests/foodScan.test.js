@@ -181,3 +181,16 @@ test('resolve: DB and AI dishes together are "mixed"', async () => {
   assert.equal(data.source, 'mixed');
   assert.equal(data.calories, data.dishes[0].nutrition.calories + 300);
 });
+
+test('resolve: a candidate naming a different dish is not used (shawarma is not a kathi roll)', async () => {
+  let seen;
+  const data = await resolveMeal({
+    items: [{ name: 'chicken shwarma', candidates: ['chicken kathi roll', 'chicken shawarma'], estGrams: 200 }],
+    user: {},
+    aiFallback: async (item) => { seen = item; return { food: aiFood('Chicken Shawarma', {}), saved: false, outcome: 'failed_checks' }; },
+  });
+  assert.equal(data.dishes[0].name, 'Chicken Shawarma');
+  assert.equal(data.dishes[0].source, 'ai_fallback');
+  assert.deepEqual(seen.candidates, ['chicken shawarma']); // the kathi roll never becomes an alias
+  assert.ok(data.dishes[0].suggestions.some((s) => s.name === 'Chicken Kathi Roll'));
+});

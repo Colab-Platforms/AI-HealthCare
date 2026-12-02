@@ -32,7 +32,7 @@ RULES
 - One item per separate dish or food. Dal, rice and roti on one plate are 3 items.
 - Never split one dish into its ingredients: chicken biryani is 1 item, not rice + chicken.
 - "name": the common, generic name of the dish as people in India say it, in lowercase, e.g. "chicken biryani", "dal tadka", "plain rice", "roti", "aloo paratha", "cucumber raita". No brand names, no adjectives like "delicious" or "homemade".
-- "candidates": up to ${MAX_CANDIDATES} other names this item could be (other spellings, the Hindi or English name, or the closest common dish). Empty array if none.
+- "candidates": up to ${MAX_CANDIDATES} other names for this SAME dish (other spellings, or its Hindi or English name). Never a similar or related dish: "chicken shawarma" is not "chicken kathi roll". Empty array if none.
 - "portionText": the amount as a person would say it: "2 roti", "1 bowl", "1 large plate", "1 glass", "3 pieces".
 - "estGrams": your best estimate of the total edible grams of that item (a number). Typical sizes: 1 roti ≈ 40 g, 1 bowl of dal ≈ 180 g, 1 plate of rice ≈ 250 g, 1 glass ≈ 250 g, 1 idli ≈ 40 g, 1 samosa ≈ 60 g.
 - Packaged food: name the product type, not the brand ("potato chips", "chocolate cookie").
