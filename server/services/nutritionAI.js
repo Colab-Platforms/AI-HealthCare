@@ -2,6 +2,7 @@ const axios = require('axios');
 const { robustJsonParse } = require('../utils/aiParser');
 const UsageLog = require('../models/UsageLog');
 const openrouterAI = require('./openrouterAI');
+const anthropicClient = require('../utils/anthropicClient');
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const CLAUDE_MODEL = 'claude-sonnet-4-6';
@@ -31,12 +32,12 @@ class NutritionAI {
 
   async makeAIRequest(payload) {
     const { apiUrl, model } = this.getApiParams();
-    if (!this.apiKey) {
+    if (!anthropicClient.hasKey()) {
       console.error('❌ ANTHROPIC_API_KEY is not defined in environment');
       throw new Error('ANTHROPIC_API_KEY missing');
     }
 
-    console.log('🔄 [NutritionAI] Request | Model:', model, '| Key:', this.apiKey.substring(0, 10) + '...');
+    console.log('🔄 [NutritionAI] Request | Model:', model, '| via:', anthropicClient.viaOpenRouter() ? 'openrouter' : 'anthropic');
 
     const headers = {
       'x-api-key': this.apiKey,
@@ -54,7 +55,7 @@ class NutritionAI {
       };
 
       const startTime = Date.now();
-      const resp = await axios.post(apiUrl, requestPayload, { headers, timeout: 120000 });
+      const resp = await anthropicClient.postMessages(requestPayload, { timeout: 120000 });
       const text = resp.data?.content?.[0]?.text;
 
       if (!text) {

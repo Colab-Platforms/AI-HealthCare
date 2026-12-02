@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { robustJsonParse } = require('../utils/aiParser');
 const UsageLog = require('../models/UsageLog');
+const anthropicClient = require('../utils/anthropicClient');
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 
@@ -81,10 +82,9 @@ const makeAnthropicRequestDetailed = async (messages, maxTokens = 4096, modelOve
     });
 
     const requestTimeout = (process.env.VERCEL || process.env.VERCEL_ID) ? 280000 : 150000;
-    const useStream = (maxTokens || 4000) > STREAM_THRESHOLD;
+    const useStream = (maxTokens || 4000) > STREAM_THRESHOLD && anthropicClient.isStreamable();
 
-    const response = await axios.post(
-      ANTHROPIC_API_URL,
+    const response = await anthropicClient.postMessages(
       {
         model: selectedModel,
         system: systemMessage ? [{ type: 'text', text: systemMessage, cache_control: { type: 'ephemeral' } }] : undefined,
@@ -95,10 +95,7 @@ const makeAnthropicRequestDetailed = async (messages, maxTokens = 4096, modelOve
       },
       {
         headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
           'anthropic-beta': 'prompt-caching-2024-07-31',
-          'Content-Type': 'application/json',
           'Connection': 'close'
         },
         timeout: requestTimeout,

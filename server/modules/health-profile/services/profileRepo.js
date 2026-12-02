@@ -57,7 +57,13 @@ const mongoRepo = {
     },
 
     async loadLegacyUser(userId, session) {
-        return User.findById(userId).select('profile nutritionGoal').session(session).lean();
+        // Raw read: `nutritionGoal` is no longer in the User schema (removed
+        // 26 Nov) but old documents still carry its targetWeight until the
+        // migration unsets it; the mapper uses it to fill goals.targetWeightKg.
+        return User.collection.findOne(
+            { _id: new mongoose.Types.ObjectId(String(userId)) },
+            { projection: { profile: 1, nutritionGoal: 1 }, ...(session ? { session } : {}) },
+        );
     },
 
     async patchUser(userId, patch, session) {
@@ -83,6 +89,21 @@ const mongoRepo = {
 
     async markUndone(historyId, session) {
         await ProfileHistory.updateOne({ _id: historyId }, { $set: { undoneAt: new Date() } }, { session });
+    },
+
+    // ── reads outside a transaction (API / AI context) ────────────────────
+
+    async findProfile(userId) {
+        return HealthProfile.findOne({ user: userId }).lean();
+    },
+
+    // Newest first. `before` is a history id: returns entries older than it
+    // (ObjectIds grow with time), for "load more".
+    async listHistory(userId, { field, before, limit }) {
+        const filter = { user: userId };
+        if (field) filter.field = field;
+        if (before) filter._id = { $lt: before };
+        return ProfileHistory.find(filter).sort({ _id: -1 }).limit(limit).lean();
     },
 };
 

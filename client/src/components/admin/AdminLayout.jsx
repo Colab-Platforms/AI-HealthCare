@@ -56,6 +56,7 @@ export const ADMIN_NAV_GROUPS = [
     title: "Health & Nutrition",
     items: [
       { path: "/admin/reports", icon: FileText, label: "Health Reports" },
+      { path: "/admin/food-data", icon: Utensils, label: "Food Data" },
       { path: "/admin/food-cache", icon: Utensils, label: "Food Database" },
     ],
   },
@@ -107,6 +108,7 @@ export const SUPER_ADMIN_NAV_GROUPS = [
     items: [
       { path: "/admin/users", icon: Users, label: "Users & Roles" },
       { path: "/admin/support", icon: MessageCircle, label: "Support Tickets" },
+      { path: "/admin/food-data", icon: Utensils, label: "Food Data" },
       { path: "/admin/food-cache", icon: Utensils, label: "Food Database" },
       { path: "/admin/ai-usage", icon: Zap, label: "AI Usage & Cost" },
       { path: "/admin/subscriptions", icon: CreditCard, label: "Subscriptions" },

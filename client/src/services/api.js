@@ -580,3 +580,10 @@ export const adminV1Service = {
   // Audit log
   auditLogs: (params) => api.get('admin/v1/audit-logs', { params }),
 };
+
+// Food DB admin (AI-added foods) — /api/admin/foods (docs/FOOD_DB_FLOW.md 8.4)
+export const foodAdminService = {
+  foods: (params) => api.get('admin/foods', { params }),
+  approveFood: (foodId) => api.post(`admin/foods/${foodId}/approve`),
+  rejectFood: (foodId, note) => api.post(`admin/foods/${foodId}/reject`, { note }),
+};

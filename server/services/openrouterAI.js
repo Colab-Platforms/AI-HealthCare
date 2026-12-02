@@ -6,7 +6,9 @@ const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 // OpenRouter model slugs — add more here as we adopt other models/providers.
 const MODELS = {
-  GEMINI_FLASH: 'google/gemini-2.5-flash',
+  // gemini-2.5-flash was retired on OpenRouter (1 Dec): meal logging failed with 404. 3.x flash/flash-lite force reasoning, so the preview is used.
+  // OPENROUTER_GEMINI_MODEL switches it without a deploy if this one goes too.
+  GEMINI_FLASH: process.env.OPENROUTER_GEMINI_MODEL || 'google/gemini-3-flash-preview',
   GEMINI_FLASH_LITE: 'google/gemini-2.5-flash-lite',
 };
 

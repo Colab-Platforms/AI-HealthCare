@@ -21,6 +21,7 @@ const { getSleepGoal } = require('../utils/sleepGoal');
 const { getStepGoal } = require('../utils/stepGoal');
 const { buildAlcoholContextForAI, buildSmokeContextForAI } = require('../utils/alcoholLog');
 const UsageLog = require('../models/UsageLog');
+const { handleCoachV2 } = require('../modules/ai-coach/chatHandler');
 
 // Caps so a heavy user's history can't silently balloon the prompt.
 const MAX_LISTED_ITEMS = 8;
@@ -70,6 +71,16 @@ router.post('/chat', protect, requireHealthConsent, aiLimiter, requireFeature('a
       finishStream();
     };
 
+    // AI Coach V2 (AI_COACH_V2=true). Same SSE format; returns false when off
+    // or when it fails before sending anything, and the chat below runs as before.
+    const sendEvent = (event) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+        if (res.flush) res.flush();
+      }
+    };
+    if (await handleCoachV2({ req, sendToken, sendEvent, finishStream })) return;
+
     // Static role/formatting instructions — identical for every user and every
     // request, so this is marked as its own cache_control block below. That
     // turns it into an Anthropic prompt-cache hit across the whole app instead
@@ -106,7 +117,8 @@ IMPORTANT FORMATTING RULES - Follow these strictly:
     const profile = user.profile || {};
     const lifestyle = profile.lifestyle || {};
     const medical = profile.medicalHistory || {};
-    const goals = user.nutritionGoal || {};
+    // Goal targets from HealthGoal (User.nutritionGoal removed 26 Nov).
+    const goals = (await require('../services/healthGoalService').getNutritionGoal(user._id)) || {};
 
     let dynamicContext = `User Context:
 - Name: ${user.name}
@@ -141,7 +153,7 @@ IMPORTANT FORMATTING RULES - Follow these strictly:
         userLogs, recentMetrics, dashboardCache, todaysAgg, lastMeal, activePlan, latestReports,
         latestHeartRate, latestSpo2, latestBodyComp,
       ] = await Promise.all([
-        User.findById(user._id).select('alcoholLog smokeLog profile.lifestyle nutritionGoal').lean(),
+        User.findById(user._id).select('alcoholLog smokeLog profile.lifestyle').lean(),
         HealthMetric.find({ userId: user._id }).sort({ recordedAt: -1 }).limit(10).lean(),
         cache.get(`dashboard:${user._id}`),
         // Totals and a capped item list computed in the DB rather than pulled
@@ -206,7 +218,7 @@ IMPORTANT FORMATTING RULES - Follow these strictly:
       }
 
       const freshLifestyle = userLogs?.profile?.lifestyle || lifestyle;
-      const goalsFromProfile = userLogs?.nutritionGoal || goals;
+      const goalsFromProfile = goals;
       const dashGoals = dashboardCache?.goals || {
         steps: getStepGoal({ profile: { age: profile.age, lifestyle: freshLifestyle } }).goalSteps,
         sleep: getSleepGoal({ profile: { age: profile.age, lifestyle: freshLifestyle } }).goalHours,
