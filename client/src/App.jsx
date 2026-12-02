@@ -20,6 +20,7 @@ const LandingPage = lazy(() => import("./pages/LandingPage"));
 const WaitlistPage = lazy(() => import("./pages/Waitlist"));
 const WaitlistThankYou = lazy(() => import("./pages/WaitlistThankYou"));
 const WaitlistJoin = lazy(() => import("./pages/WaitlistJoin"));
+const AdminLogin = lazy(() => import("./pages/AdminLogin"));
 const DiabetesLanding = lazy(() => import("./pages/DiabetesLanding"));
 const WeightLossLanding = lazy(() => import("./pages/WeightLossLanding"));
 
@@ -49,12 +50,14 @@ function SpaGate() {
 }
 
 export default function App() {
-  const { user, isAdmin, isDoctor } = useAuth();
+  const { user, isAdmin, isTakeAdmin, isSuperAdmin, isDoctor } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
   const getLoginRedirect = () => {
     if (!user) return <Navigate to="/waitlist" replace />;
+    if (isTakeAdmin()) return <Navigate to="/tech-admin" />;
+    if (isSuperAdmin()) return <Navigate to="/super-admin" />;
     if (isAdmin()) return <Navigate to="/admin" />;
     return <Navigate to="/dashboard" />;
   };
@@ -136,9 +139,11 @@ export default function App() {
           />
           <Route path="/about" element={<AboutUs />} />
           <Route path="/waitlist" element={<WaitlistPage />} />
+          <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/waitlist/join" element={<WaitlistJoin />} />
           <Route path="/waitlist/thank-you" element={<WaitlistThankYou />} />
-          <Route path="/login" element={user ? getLoginRedirect() : <Login />} />
+          {/* Patient login page removed: /login now shows the admin sign-in. */}
+          <Route path="/login" element={user ? getLoginRedirect() : <Navigate to="/admin-login" replace />} />
           <Route path="/register" element={<Navigate to="/waitlist" replace />} />
           {/* <Route path="/register" element={<Register />} /> */}
           <Route path="/how-it-works" element={<HowItWorks />} />

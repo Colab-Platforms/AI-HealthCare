@@ -49,7 +49,8 @@ exports.getAllUsers = async (req, res) => {
     if (search) {
       filter.$or = [
         { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { email: { $regex: search, $options: 'i' } },
+        { phone: { $regex: String(search).replace(/[^\d+]/g, '') || '^$', $options: 'i' } }
       ];
     }
 
@@ -146,7 +147,7 @@ exports.updateUserStatus = async (req, res) => {
 exports.updateUserRole = async (req, res) => {
   try {
     const { role } = req.body;
-    if (!['user', 'admin', 'superadmin', 'patient', 'client', 'doctor'].includes(role)) {
+    if (!['user', 'admin', 'takeadmin', 'superadmin', 'patient', 'client', 'doctor'].includes(role)) {
       return res.status(400).json({ message: 'Invalid role' });
     }
 

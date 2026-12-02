@@ -10,6 +10,28 @@ export default {
         "landing-accent-bg": "#D5E6DF",
         "landing-light-bg": "#FAF9F8",
         "landing-text": "#2C2A28",
+        // Take Health admin theme. Values come from CSS variables (see index.css, .tk-admin)
+        // so one theme drives every admin screen. Channel format keeps opacity modifiers working.
+        tk: {
+          blue: "rgb(var(--tk-blue) / <alpha-value>)",
+          action: "rgb(var(--tk-action) / <alpha-value>)",
+          teal: "rgb(var(--tk-teal) / <alpha-value>)",
+          "teal-soft": "rgb(var(--tk-teal-soft) / <alpha-value>)",
+          mint: "rgb(var(--tk-mint) / <alpha-value>)",
+          warn: "rgb(var(--tk-warn) / <alpha-value>)",
+          error: "rgb(var(--tk-error) / <alpha-value>)",
+          info: "rgb(var(--tk-info) / <alpha-value>)",
+          bg: "rgb(var(--tk-bg) / <alpha-value>)",
+          ink: "rgb(var(--tk-ink) / <alpha-value>)",
+          muted: "rgb(var(--tk-muted) / <alpha-value>)",
+          // translucent surfaces (plain colors; no opacity modifier)
+          line: "var(--tk-line)",
+          card: "var(--tk-card)",
+          soft: "var(--tk-soft)",
+          inset: "var(--tk-inset)",
+          body: "var(--tk-body)",
+          panel: "var(--tk-panel)",
+        },
         primary: {
           50: "#ecfdf5",
           100: "#d1fae5",
@@ -91,6 +113,7 @@ export default {
         "slide-down": "slideDown 0.3s ease-out",
       },
       keyframes: {
+        tkshimmer: { "100%": { transform: "translateX(100%)" } },
         fadeIn: {
           "0%": {
             opacity: "0",

@@ -352,6 +352,11 @@ app.use("/api/admin", (req, res, next) => {
 try {
   // 🛡️ ADMIN ROUTER
   try {
+    // Three-level admin API (approvals, audit, permissions). Mounted before the
+    // legacy admin router so takeadmin requests are not rejected by its gate.
+    const adminV1Router = require("./routes/adminV1Routes");
+    app.use("/api/admin/v1", adminV1Router);
+
     const adminRouter = require("./routes/adminRoutes");
     app.use("/api/admin", adminRouter);
     console.log("[Server] ✅ Admin Router mounted at /api/admin");
@@ -482,8 +487,13 @@ connectDB().catch((err) => {
   console.error("Initial DB connection failed:", err.message);
 });
 
-// Initialize services (only if not on Vercel)
-if (!process.env.VERCEL) {
+// Initialize services (only if not on Vercel).
+// DISABLE_BACKGROUND_JOBS=true turns off every scheduler/cron/reminder. Set it whenever a local
+// copy points at the PRODUCTION database, so jobs (deletions, emails, syncs) never run twice.
+if (process.env.DISABLE_BACKGROUND_JOBS === "true") {
+  console.log("[Server] Background jobs DISABLED (DISABLE_BACKGROUND_JOBS=true)");
+}
+if (!process.env.VERCEL && process.env.DISABLE_BACKGROUND_JOBS !== "true") {
   require("./services/reminderService");
   require("./services/healthScoreCronService");
   try {
