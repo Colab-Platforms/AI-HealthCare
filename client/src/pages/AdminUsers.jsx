@@ -358,8 +358,6 @@ export default function AdminUsers() {
                     <select value={advancedFilters.role} onChange={(e) => setFilter("role", e.target.value)} className={inputCls}>
                       <option value="all">All</option>
                       <option value="user">User</option>
-                      <option value="patient">Patient</option>
-                      <option value="doctor">Doctor</option>
                       <option value="admin">Admin</option>
                       <option value="takeadmin">Tech Admin</option>
                       <option value="superadmin">Super Admin</option>
