@@ -21,7 +21,63 @@ Nutrition pending:
 2. Optional: pass dish aliases to foodRules ("brinjal" avoid -> "Baingan Bharta").
 3. Step 2: manual meal log `warnings` is taken from the app (`req.body.warnings`); server should build it.
 
-## 2. Exercise: AUDIT DONE, FIX 1 NOT STARTED (waiting for user OK on rules below)
+## 0. Status (3 Dec) — START HERE
+
+| Module | State |
+|---|---|
+| Goals, Insights, Completeness, Nutrition | done, committed |
+| Exercise (section 2), Sleep (3), Water (4), Supplements (5) | done, tests pass, **NOT committed yet** |
+| Pregnancy / breastfeeding (6) | **on hold: decide with management first** |
+| Diet plan, Vitals | not started |
+
+Full suite on 3 Dec: 1163 pass, 5 fail (all pre-existing, see the end).
+Pattern every module follows: one pure resolver `xxxTargets(hp)` in
+`modules/health-profile/services/`, every screen reads it, writes only via
+`ProfileWriteService`, caches cleared in its afterCommit.
+
+Flutter must know:
+- `GET /exercise/goals`: `cardioMinutesPerWeek`, `strengthMinutesPerWeek`, `minutesSource`, `isDefault`. `GET /exercise/adherence`: `targets` block.
+- Sleep insight / summary: `sleepGoal` block (goal, healthy range, usual hours, shift, notes). Show "How long you sleep now" and "Sleep goal" as two fields; ask Work shift.
+- `GET /nutrition/lifestyle-goals`: `waterGoalSource`, `waterNotes`; **`waterGoalMl` (and dashboard `goals.water`) can be null** (doctor's fluid limit): hide the ring, show the note.
+- `GET /supplements` and `/supplements/today`: `profileAlerts` + `coach`.
+- Sleep rows: `sessionCount` (slept twice today).
+
+After the prod HealthProfile migration: remove the fallbacks to the old User-view goals (users without a HealthProfile doc).
+
+## 3. Sleep (done, uncommitted)
+- `sleepTargets(hp)`: goal (own `goals.sleepHoursPerNight`, else age band), healthy range, usual sleep (`lifestyle.sleepHours`, NOT the goal), shift, notes (sleep apnea, insomnia, sleep medicine, night shift). Same goal number as `utils/sleepGoal`.
+- Night / rotating shift: insights never say "last night" / "tonight" (checker + fallback wording), prompt v11.
+- Coach: "make my sleep goal 7" writes `goals.sleepHoursPerNight` (4-12 h); coach sleep line shows the age healthy range.
+- Bug fixed: several sleeps on one wake-up day (nap, rotating shift) used to overwrite each other ($set); now `SleepSession.records[]` keyed by provider record id, minutes summed, score / times from the longest; re-sent record not double counted; concurrent writes retried. Tests incl. `tests/sleepDayMerge.staging.test.js` (run with `USE_STAGING_DB=true ... --test-force-exit`).
+
+## 4. Water (done, uncommitted)
+- `waterTargets(hp)`: own `goals.waterMlPerDay` wins; else EFSA drinks: man 2000, woman 1600, 4-8 y 1200, 9-13 y 1500/1700, unknown 1800; +250 moderately active, +500 very active.
+- Fluid limit (same list as `HealthScoreConfig.fluidRestrictedConditions`: heart failure, CKD, dialysis, cirrhosis ...; not kidney stones): no goal of our own (`source: 'doctor_limit'`), doctor note, no hydration card, checker rejects "drink / sip / hydrate", coach never suggests drinking more.
+- Replaced 5 hardcoded 2000s: score, insight, coach, dashboard, lifestyle-goals API.
+
+## 5. Supplements (done, uncommitted)
+- Already existed: 14 HealthProfile rules (`activityGuard/supplementRules.js`) on add and on AI suggestions.
+- New `checkStack`: the whole active routine re-checked against the CURRENT profile on every My Stack / Today read (a medicine added later, e.g. warfarin after fish oil); coach opens once per risk.
+- New: same upper-limit nutrient in 2+ products (Vitamin D / A / B6, iron, zinc, calcium, selenium; a multivitamin counts for each).
+- AI suggestions also flagged when they double a nutrient the user already takes.
+
+## 7. Health reports (3 Dec, uncommitted)
+- Whose report: `reportOwnership.js` (name / age / gender; strict, asks on any doubt). `HealthReport.owner` (self / needs_confirmation / family / other). `PATCH /api/health/reports/:id/owner` `{ owner, relation?, memberName? }`. Status API sends `owner`. Only own reports feed comparison, dashboard, trends, diet plan, coach, labFindings.
+- AI prompt now extracts `patientAge` / `patientGender` (was name only, so age / gender were never checked).
+- **No score from reports anywhere** (user decision): AI healthScore removed from prompt / API / dashboard (`healthScores`, `healthScoreTrend` = `[]`), long-term score has no report markers (BP from Vitals stays), notifications removed: score dipped / climbed, "{marker} needs attention", retest, 3-day follow-up; score badges removed. Comparison trend = marker status changes (`improvedCount`, `worsenedCount`).
+- `HealthProfile.labFindings` (`services/labFindings.js`): out-of-range markers of own reports, newest by report date, last 3 values same unit, trend; rebuilt on upload / delete / owner change. Migration: `scripts/migrateLabFindings.js` (dry run, then `--apply`).
+- Do / don't (`activityGuard/labRules.js`) inside the existing guards: meal (`meal_lab`), exercise (`exercise_lab`), supplements (`sup_lab_*`), coach context line, diet plan (safety rules + condition labels). Never blocks; worsening -> important + doctor; >6 months -> retest note; no double warning when a profile condition already covers it.
+- Later (user deferred): push "upload your report again" 2-3 days after the doctor follow-up date. Flutter: remove score ring; owner popup.
+
+## 6. Pregnancy / breastfeeding — ON HOLD (discuss with management first)
+No field exists today. Proposed, not built:
+- Field `basic.reproductive { status: none | pregnant | breastfeeding | trying | prefer_not_to_say, dueDate? }`, asked only for female 12-55, via `ProfileWriteService`; status auto-expires after the due date (app asks to update); never logged.
+- Use: supplements (high-dose Vitamin A / retinol, risky herbs: red warning, folic acid / iron fine); AI diet + supplement suggestions told what to avoid; food (alcohol, raw papaya, raw fish / egg, high caffeine); goals (warning + consent on weight loss while pregnant); exercise (contact sports, lying on the belly, heavy lifting); coach / insights never push weight loss.
+- Never blocks, always "ask your doctor"; "prefer not to say" always offered.
+- Questions for management: (1) only warnings, or also change calories (+330/+400 kcal breastfeeding) and water (+700 ml breastfeeding)? Recommended: warnings only (calorie changes are a clinical decision). (2) Offer "trying to conceive" (folic acid advice, wider scope)?
+- Order once approved: field + write + completeness label -> supplement rules -> food / exercise / goal warnings -> calories / water if approved -> tests with a female test user + Flutter doc.
+
+## 2. Exercise: DONE 2 Dec (uncommitted) — details below were the plan, now built
 
 Already on HealthProfile: safety guard (log + precheck), weekly fitness goals (single writer), precautions, step goal (user's `stepsPerDay` wins; 7500 is only the age default).
 

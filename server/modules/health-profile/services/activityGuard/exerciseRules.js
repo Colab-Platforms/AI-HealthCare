@@ -90,6 +90,7 @@ function exerciseFacts(hp, { symptoms = [], age } = {}) {
         diabetesUncontrolled: d.status === 'Uncontrolled',
         age: ageNow,
         symptoms: symptoms.map((s) => String(s.name || s).trim()).filter(Boolean),
+        labs: require('./labRules').labFacts(p), // out-of-range markers of the user's own reports (3 Dec)
     };
 }
 
@@ -306,6 +307,7 @@ function checkExercise(activity, facts) {
         if (!d) continue;
         out.push({ code: r.code, level: r.level, text: r.text(a, facts, d) });
     }
+    out.push(...require('./labRules').labExerciseAlerts(a, facts)); // "Hemoglobin 10 low -> HIIT"
     // A red-flag symptom says "skip today": the other tips would contradict it.
     if (out.some((x) => x.code === 'symptom_red_flag')) return out.filter((x) => x.code === 'symptom_red_flag');
     return out.sort((x, y) => LEVEL_RANK[x.level] - LEVEL_RANK[y.level]);

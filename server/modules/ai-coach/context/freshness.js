@@ -1,3 +1,4 @@
+const { OWN_REPORT_FILTER } = require('../../health-profile/services/reportOwnership'); // family reports never feed advice
 // How old the user's slow-changing numbers are, and how active they've been:
 // input for "your weight still shows 56 kg from 3 weeks ago, update it?"
 // style check-ins. Indexed "latest one" reads, all in parallel (~7 small queries).
@@ -24,7 +25,7 @@ async function defaultLoad(userId, now) {
         HealthMetric.findOne({ userId, type: 'weight' }).sort({ recordedAt: -1 }).select('value recordedAt').lean(),
         BodyCompositionSample.findOne({ user: userId, weightKg: { $ne: null } }).sort({ timestamp: -1 }).select('weightKg timestamp').lean(),
         HealthMetric.findOne({ userId, type: 'blood_sugar' }).sort({ recordedAt: -1 }).select('value recordedAt').lean(),
-        HealthReport.findOne({ user: userId, status: 'completed' }).sort({ createdAt: -1 }).select('createdAt reportDate reportType aiAnalysis.metrics').lean(),
+        HealthReport.findOne({ user: userId, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).select('createdAt reportDate reportType aiAnalysis.metrics').lean(),
     ]);
     const [vaultFiles, foodDays, workouts] = await Promise.all([
         VaultReport.find({ userId, status: 'active', createdAt: { $gt: report?.createdAt || new Date(0), $gte: new Date(now.getTime() - 30 * DAY) } })

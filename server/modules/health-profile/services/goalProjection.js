@@ -96,7 +96,7 @@ async function projectFitnessGoal(userId, profile, { FitnessGoal = require('../.
     const id = oid(userId);
     // FitnessGoal's own defaults for a target the user never set (what the screen showed).
     const values = {
-        weeklyMinutesTarget: g.weeklyActiveMinutes ?? 150,
+        weeklyMinutesTarget: g.weeklyActiveMinutes ?? require('./exerciseTargets').exerciseTargets(profile)?.activeMinutesPerWeek ?? 150,
         weeklyCaloriesTarget: g.weeklyWorkoutCalories ?? 2000,
         weeklyDistanceKmTarget: g.weeklyDistanceKm ?? 10,
         updatedAt: now,

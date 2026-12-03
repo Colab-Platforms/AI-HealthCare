@@ -67,11 +67,11 @@ test('glucose spike: only recent after-meal readings above 180, once per reading
     assert.equal(pushes[0].data.type, 'glucose_spike');
 });
 
-test('report ready: marker push when out of range, decoded otherwise', async () => {
+test('report ready: always the plain decoded push, never a marker (3 Dec)', async () => {
     reset();
     await svc.notifyReportReady('u1', { _id: 'r1', aiAnalysis: { metrics: { 'LDL Cholesterol': { status: 'high' } } } });
     await svc.notifyReportReady('u1', { _id: 'r2', aiAnalysis: { metrics: { HDL: { status: 'normal' } } } });
-    assert.equal(pushes[0].title, 'LDL Cholesterol needs attention');
+    assert.equal(pushes[0].title, 'Your report is decoded');
     assert.equal(pushes[1].title, 'Your report is decoded');
 });
 

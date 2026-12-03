@@ -251,8 +251,10 @@ test('fitnessGoalFromProfile: same numbers and defaults as the FitnessGoal copy;
     const { fitnessGoalFromProfile } = require('../modules/health-profile/services/goalReader');
     assert.equal(fitnessGoalFromProfile({ goals: {} }), null);
     assert.equal(fitnessGoalFromProfile(null), null);
+    // No age on this profile: no cardio / strength split (exerciseTargets needs an age, 2 Dec).
     assert.deepEqual(fitnessGoalFromProfile({ goals: { weeklyActiveMinutes: 200 } }), {
-        weeklyMinutesTarget: 200, weeklyCaloriesTarget: 2000, weeklyDistanceKmTarget: 10, isActive: true, source: 'health_profile',
+        weeklyMinutesTarget: 200, cardioMinutesPerWeek: null, strengthMinutesPerWeek: null, minutesSource: 'user_goal',
+        weeklyCaloriesTarget: 2000, weeklyDistanceKmTarget: 10, isDefault: false, isActive: true, source: 'health_profile',
     });
     // must match goalProjection.projectFitnessGoal for the same profile
     const projected = { weeklyMinutesTarget: 90, weeklyCaloriesTarget: 1500, weeklyDistanceKmTarget: 5 };

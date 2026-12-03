@@ -40,7 +40,10 @@ async function defaultLoad(userId, now) {
         const hp = await reader.loadGoalProfile(userId);
         if (hp) userView = reader.withGoalSettings(user, hp);
         const fromProfile = reader.goalFromProfile(hp);
-        if (fromProfile) return { user: userView, healthGoal: fromProfile, dietPlan, today, legacy: null };
+        const exercise = require('../../health-profile/services/exerciseTargets').exerciseTargets(hp);
+        const sleepNotes = require('../../health-profile/services/sleepTargets').sleepTargets(hp).notes;
+        const water = require('../../health-profile/services/waterTargets').waterTargets(hp);
+        if (fromProfile) return { user: userView, healthGoal: fromProfile, dietPlan, today, legacy: null, exercise, sleepNotes, water };
     }
     // Not migrated yet (no HealthGoal): the old stored targets, read-only.
     const legacy = healthGoal ? null : await require('../../../services/healthGoalService').legacyNutritionGoal(userId).catch(() => null);
@@ -49,7 +52,7 @@ async function defaultLoad(userId, now) {
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
 
-function computeTargets({ user, healthGoal, dietPlan, today, legacy = null }) {
+function computeTargets({ user, healthGoal, dietPlan, today, legacy = null, exercise = null, sleepNotes = [], water = null }) {
     if (!user) return null;
     const { getStepGoal } = require('../../../utils/stepGoal');
     const { getSleepGoal } = require('../../../utils/sleepGoal');
@@ -61,9 +64,10 @@ function computeTargets({ user, healthGoal, dietPlan, today, legacy = null }) {
     // getExerciseGuidance(null) falls into the youth bucket (`null <= 17` is
     // true in JS) and would give an adult 420 min cardio/week. Unknown age =
     // no weekly target rather than a wrong one.
-    const guidance = typeof age === 'number' && age > 0
+    // HealthProfile targets (exerciseTargets) when the loader has them.
+    const guidance = exercise || (typeof age === 'number' && age > 0
         ? (getExerciseGuidance(age, goalType, user.profile?.profession || null) || {})
-        : {};
+        : {});
     const sleep = getSleepGoal(user);
 
     const t = {
@@ -71,14 +75,17 @@ function computeTargets({ user, healthGoal, dietPlan, today, legacy = null }) {
         protein: num(healthGoal?.macroTargets?.protein) ?? num(ng.proteinGoal),
         carbs: num(healthGoal?.macroTargets?.carbs) ?? num(ng.carbsGoal),
         fat: num(healthGoal?.macroTargets?.fats) ?? num(ng.fatGoal),
-        waterMl: num(user.profile?.lifestyle?.waterGoalMl) ?? 2000,
+        // HealthProfile water goal (waterTargets); null with a doctor's fluid limit.
+        waterMl: water ? num(water.goalMl) : (num(user.profile?.lifestyle?.waterGoalMl) ?? 2000),
+        waterNotes: (water?.notes || []).map((n) => n.english),
         steps: getStepGoal(user, age).goalSteps,
         sleepHours: sleep.goalHours,
-        sleepRange: sleep.targetRange,
+        sleepRange: sleep.healthyRange, // the age band (adult 7-9 h), not goal..top (2 Dec: goal 8 printed "healthy 8-9 h")
         cardioMinPerWeek: num(guidance.cardioMinutesPerWeek),
         strengthMinPerWeek: num(guidance.strengthMinutesPerWeek),
         // The app's own exercise note for this age / goal (65+: balance training).
         exerciseNote: typeof guidance.note === 'string' && guidance.note.trim() ? guidance.note.trim() : null,
+        sleepNotes: (sleepNotes || []).map((n) => n.english),
         goalType,
         targetWeightKg: num(healthGoal?.targetWeight) ?? num(ng.targetWeight),
         dietPlanCalories: num(dietPlan?.dailyCalorieTarget),
@@ -120,6 +127,8 @@ function formatTargets(ctx) {
         lines.push(`Weekly exercise target: ${t.cardioMinPerWeek || 0} min cardio + ${t.strengthMinPerWeek || 0} min strength.`);
     }
     if (t.exerciseNote) lines.push(`App exercise note: ${t.exerciseNote}`);
+    for (const n of t.sleepNotes || []) lines.push(`App sleep note: ${n}`);
+    for (const n of t.waterNotes || []) lines.push(`App water note (never suggest drinking more): ${n}`);
     if (t.goalType || t.targetWeightKg) {
         lines.push(`Goal: ${t.goalType ? t.goalType.replace(/_/g, ' ') : 'general'}${t.targetWeightKg ? `, target weight ${t.targetWeightKg} kg` : ''}.`);
     }

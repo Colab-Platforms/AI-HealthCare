@@ -138,7 +138,12 @@ function checkPace(profile, now = new Date()) {
     const input = goalInputs(profile, now);
     if (!input) return { isUnsafe: false };
     const { goalType, currentWeight, targetWeight, targetDate, weeklyGoal } = input.fields;
-    return HealthGoal.checkRequestedRate({ goalType, currentWeight, targetWeight, targetDate, weeklyGoal });
+    const rate = HealthGoal.checkRequestedRate({ goalType, currentWeight, targetWeight, targetDate, weeklyGoal });
+    // No pace and no date from the user: nothing was asked for, the safe pace is
+    // simply used. Assuming 12 weeks made "gain 50 -> 70 kg" look like 1.7 kg/week
+    // and refused the save with 422 (2 Dec).
+    if (!rate.timeframeReceived) return { ...rate, isUnsafe: false };
+    return rate;
 }
 
 // The consent message every goal API returns (was in nutritionController).

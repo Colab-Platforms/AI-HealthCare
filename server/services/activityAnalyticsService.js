@@ -140,7 +140,9 @@ async function getActivityAnalytics(userId, range = 'daily', options = {}) {
   // exerciseGuidanceService.js), fetched ONCE for the whole request. These
   // don't vary day-to-day for a given user, so every day/period in the
   // response shares the same goals block instead of recomputing it per day.
-  const guidance = getExerciseGuidance(healthGoal?.age ?? user?.profile?.age, healthGoal?.goalType ?? null);
+  // HealthProfile targets (exerciseTargets); the formula only for a profile without an age.
+  const guidance = (await require('../modules/health-profile/services/goalReader').loadExerciseTargets(userId))
+    || getExerciseGuidance(healthGoal?.age ?? user?.profile?.age, healthGoal?.goalType ?? null);
   const dailyCardioTarget = Math.round((guidance.cardioMinutesPerWeek / 7) * 10) / 10;
   // Grouped the same way as each day's `breakdown`: cardio (either target
   // is enough) and strength (minutes per day).

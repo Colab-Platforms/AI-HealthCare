@@ -162,26 +162,98 @@ async function applyHeartRateSamples(userId, deviceType, source, readings, { ses
 
 // --- Sleep -------------------------------------------------------------
 
+// One wake-up day can hold several sleeps (a nap, two sleeps on a rotating
+// shift). Before 2 Dec each one was $set over the last, so a 1 h nap replaced
+// a 7 h night and the day showed 1 h. Now (pure, tested):
+//   - each sleep is kept in `records`, keyed by the provider's record id
+//     (a re-sent record replaces itself: no double count)
+//   - the day's minutes (total / deep / light / REM / awake) are the SUM
+//   - score, bed time, wake time and sourceRecordId come from the longest sleep
+const SLEEP_SUM_FIELDS = ['totalSleepMinutes', 'deepSleepMinutes', 'lightSleepMinutes', 'remSleepMinutes', 'awakeMinutes'];
+const SLEEP_RECORD_FIELDS = [...SLEEP_SUM_FIELDS, 'sleepScore', 'bedTime', 'wakeTime'];
+
+function toSleepRecord(entry) {
+  const r = { sourceRecordId: String(entry.sourceRecordId) };
+  for (const k of SLEEP_RECORD_FIELDS) if (entry[k] !== undefined && entry[k] !== null) r[k] = entry[k];
+  return r;
+}
+
+// existing: the stored day (lean) or null; entry: one incoming sleep with a sourceRecordId.
+function mergeSleepDay(existing, entry) {
+  let records = Array.isArray(existing?.records) ? existing.records.map((r) => ({ ...r })) : [];
+  // A day written before records existed: keep its sleep as a record so it is not lost.
+  if (!records.length && existing && existing.totalSleepMinutes != null) {
+    records.push(toSleepRecord({ ...existing, sourceRecordId: existing.sourceRecordId || 'legacy' }));
+  }
+  const incoming = toSleepRecord(entry);
+  const at = records.findIndex((r) => r.sourceRecordId === incoming.sourceRecordId);
+  if (at >= 0) records[at] = incoming;
+  else records.push(incoming);
+  records = records.sort((a, b) => new Date(a.bedTime || 0) - new Date(b.bedTime || 0));
+
+  const main = records.reduce((best, r) => ((r.totalSleepMinutes || 0) > (best.totalSleepMinutes || 0) ? r : best), records[0]);
+  const values = { records, sessionCount: records.length };
+  for (const k of SLEEP_SUM_FIELDS) {
+    const known = records.map((r) => r[k]).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    values[k] = known.length ? known.reduce((s, v) => s + v, 0) : null;
+  }
+  values.sleepScore = main.sleepScore ?? null;
+  values.bedTime = main.bedTime ?? null;
+  values.wakeTime = main.wakeTime ?? null;
+  values.sourceRecordId = main.sourceRecordId;
+  return values;
+}
+
+// Read, merge, write only if nobody changed the day in between (webhook and
+// the REST sync can deliver the same day at once); retried, so no sleep is lost.
+async function upsertSleepRecord(userId, deviceType, date, source, entry, session) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const existing = await SleepSession.findOne({ user: userId, deviceType, date }).session(session || null).lean();
+    const values = { ...mergeSleepDay(existing, entry), source };
+    if (!existing) {
+      try {
+        await SleepSession.create([{ user: userId, deviceType, date, ...values }], { session });
+        return;
+      } catch (err) {
+        if (err && err.code === 11000) continue; // created by the other writer just now: merge into it
+        throw err;
+      }
+    }
+    const res = await SleepSession.updateOne(
+      { _id: existing._id, updatedAt: existing.updatedAt },
+      { $set: values },
+      { session }
+    );
+    if (res.matchedCount === 1) return;
+  }
+  throw new Error('sleep day kept changing while merging; try again');
+}
+
 async function applySleepSessions(userId, deviceType, source, sessions, { session, wearable } = {}) {
   for (const entry of sessions) {
     const date = dateOnlyUTC(entry.date);
-    const values = {
-      totalSleepMinutes: entry.totalSleepMinutes,
-      deepSleepMinutes: entry.deepSleepMinutes,
-      lightSleepMinutes: entry.lightSleepMinutes,
-      remSleepMinutes: entry.remSleepMinutes,
-      awakeMinutes: entry.awakeMinutes,
-      sleepScore: entry.sleepScore,
-      bedTime: entry.bedTime,
-      wakeTime: entry.wakeTime,
-      source,
-      sourceRecordId: entry.sourceRecordId
-    };
-    await SleepSession.findOneAndUpdate(
-      { user: userId, deviceType, date },
-      { $set: values },
-      { upsert: true, new: true, session }
-    );
+    if (entry.sourceRecordId) {
+      await upsertSleepRecord(userId, deviceType, date, source, entry, session);
+    } else {
+      // A whole-day total with no record id (OS-health bridge): the day IS this value.
+      const values = {
+        totalSleepMinutes: entry.totalSleepMinutes,
+        deepSleepMinutes: entry.deepSleepMinutes,
+        lightSleepMinutes: entry.lightSleepMinutes,
+        remSleepMinutes: entry.remSleepMinutes,
+        awakeMinutes: entry.awakeMinutes,
+        sleepScore: entry.sleepScore,
+        bedTime: entry.bedTime,
+        wakeTime: entry.wakeTime,
+        source,
+        sourceRecordId: entry.sourceRecordId
+      };
+      await SleepSession.findOneAndUpdate(
+        { user: userId, deviceType, date },
+        { $set: values, $unset: { records: '', sessionCount: '' } },
+        { upsert: true, new: true, session }
+      );
+    }
 
     if (wearable && !wearable.sleepData.some(s => entry.sourceRecordId && s.sourceRecordId === entry.sourceRecordId)) {
       wearable.sleepData.push({ ...entry, date, source });
@@ -593,6 +665,7 @@ async function applyScores(userId, deviceType, provider, scores) {
 module.exports = {
   applyHeartRateSamples,
   applySleepSessions,
+  mergeSleepDay,
   applyDailyActivity,
   applyBodyComposition,
   applyWorkouts,

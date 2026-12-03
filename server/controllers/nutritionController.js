@@ -464,7 +464,7 @@ function guardLoggedMeal(user, foodLog, daySummary) {
   return getActivityGuard().checkMeal(user, {
     mealType: foodLog.mealType,
     dishes: (foodLog.foodItems || []).map((i) => ({ name: i.name, ingredients: (i.ingredients || []).map((g) => g.name) })),
-    totals: { sugar: t.sugar, sodium: t.sodium, protein: t.protein },
+    totals: { sugar: t.sugar, sodium: t.sodium, protein: t.protein, fat: t.fats },
     day: daySummary ? { sugar: daySummary.totalSugar, sodium: daySummary.totalSodium } : null,
   }, { mode: 'logged' });
 }
@@ -993,7 +993,8 @@ exports.getHealthGoal = async (req, res) => {
       return res.json({
         success: true,
         healthGoal,
-        exerciseGuidance: getExerciseGuidance(healthGoal.age, healthGoal.goalType, userProfession?.profile?.profession || null),
+        exerciseGuidance: (await require('../modules/health-profile/services/goalReader').loadExerciseTargets(req.user._id))
+          || getExerciseGuidance(healthGoal.age, healthGoal.goalType, userProfession?.profile?.profession || null),
         // Exercise precautions from the health profile (additive field).
         precautions: await require('../modules/health-profile/services/safetyConstraints').exercisePrecautions(req.user._id),
       });
@@ -1172,12 +1173,15 @@ exports.logWeight = async (req, res) => {
 exports.getLifestyleGoals = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('profile.lifestyle profile.age').lean().then(withProfile);
-    const lifestyle = user?.profile?.lifestyle || {};
+    const water = await require('../modules/health-profile/services/goalReader').loadWaterTargets(req.user._id);
     res.json({
       success: true,
       stepGoal: getStepGoal(user).goalSteps,
       sleepGoalHours: getSleepGoal(user).goalHours,
-      waterGoalMl: lifestyle.waterGoalMl || 2000,
+      // HealthProfile (waterTargets): own goal, else the recommendation; null = doctor's fluid limit.
+      waterGoalMl: water ? water.goalMl : (user?.profile?.lifestyle?.waterGoalMl || 2000),
+      waterGoalSource: water ? water.source : 'default',
+      waterNotes: water ? water.notes : [],
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -2340,7 +2344,7 @@ exports.quickFoodCheck = async (req, res) => {
     const scanGuard = await require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkMeal(req.user, {
       dishes: (foodCheck.dishes && foodCheck.dishes.length ? foodCheck.dishes : [{ name: foodCheck.foodName }])
         .map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g), allergens: d.allergens })),
-      totals: { sugar: nutrition?.sugar, sodium: nutrition?.sodium, protein: nutrition?.protein },
+      totals: { sugar: nutrition?.sugar, sodium: nutrition?.sodium, protein: nutrition?.protein, fat: nutrition?.fats },
     }, { mode: 'precheck' });
 
     if (analysisTier === 'basic') {

@@ -175,7 +175,7 @@ function createActivityGuard(deps = mongoDeps, { now: clock = () => new Date() }
     }
 
     // A meal: logged (mode 'logged') or scanned before eating ('precheck').
-    // meal = { dishes: [{ name, ingredients? }], totals: { sugar, sodium, protein }, day: { sugar, sodium } | null, mealType }
+    // meal = { dishes: [{ name, ingredients? }], totals: { sugar, sodium, protein, fat }, day: { sugar, sodium } | null, mealType }
     // A scan already shows its own warnings on screen, so there the coach
     // opens only for the serious ones (allergy / celiac).
     function checkMeal(user, meal, { mode = 'logged' } = {}) {
@@ -210,6 +210,19 @@ function createActivityGuard(deps = mongoDeps, { now: clock = () => new Date() }
         });
     }
 
+    // The user's whole active routine, checked against the CURRENT profile on
+    // read (My Stack / Today), like checkPlan: a medicine added to the profile
+    // after the supplement, or two products with the same nutrient. Each risk
+    // opens the coach once (cooldown Infinity per code@supplement).
+    function checkSupplementStack(user, { supplements }) {
+        if (!supplements?.length) return Promise.resolve(EMPTY());
+        return check(user, {
+            kind: 'supplement', mode: 'review', subject: 'stack', label: 'your supplements',
+            cooldownMs: Infinity,
+            evaluate: (hp) => supplementRules.checkStack(supplements, supplementRules.supplementFacts(hp)),
+        });
+    }
+
     // AI supplement recommendations: alerts precomputed per supplement; once per recommendation set.
     function checkSupplementPlan(user, { recId, alerts }) {
         if (!alerts?.length) return Promise.resolve(EMPTY());
@@ -230,7 +243,7 @@ function createActivityGuard(deps = mongoDeps, { now: clock = () => new Date() }
         });
     }
 
-    return { check, checkExercise, checkMeal, checkPlan, checkSupplement, checkSupplementPlan, checkGoal };
+    return { check, checkExercise, checkMeal, checkPlan, checkSupplement, checkSupplementStack, checkSupplementPlan, checkGoal };
 }
 
 let defaultGuard;

@@ -109,7 +109,7 @@ function userView(user, healthProfile, only = null) {
     return applyView({ ...user }, healthProfile, only);
 }
 
-const HP_FIELDS = 'user basic body conditions medications allergies surgeries familyHistory disabilities intolerances mentalHealth lifestyle diet fitness goals diabetes';
+const HP_FIELDS = 'user basic body conditions medications allergies surgeries familyHistory disabilities intolerances mentalHealth lifestyle diet fitness goals diabetes labFindings';
 
 const healthOnly = () => process.env.HEALTH_PROFILE_ONLY === 'true';
 

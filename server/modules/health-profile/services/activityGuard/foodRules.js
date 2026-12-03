@@ -13,6 +13,7 @@
 const { allergensFromName, dietTypeFromName } = require('../../../../services/foodDb/classify');
 const { allergensInText } = require('../../../../services/foodDb/mealWarnings');
 const { buildSafetyConstraints } = require('../safetyConstraints');
+const { labFacts, labMealAlerts } = require('./labRules');
 
 const NONE_TEXT = /^(none|no|nil|na|n\/a|nothing|none of these|other|-)$/i;
 const AVOID_PREFIX = /^(no|avoid|avoiding|less|without|zero|limit|stop|skip|don'?t eat)\s+/i;
@@ -73,6 +74,7 @@ function foodFacts(hp) {
         avoid: clean([...(d.dislikes || []), ...(d.dietaryDont || [])]).map((t) => t.replace(AVOID_PREFIX, '').trim()).filter(Boolean),
         conditions: new Set(c.conditionKeys),
         med: { vitK: medHit(MED.vitK), grapefruit: medHit(MED.grapefruit), alcohol: medHit(MED.alcohol) },
+        labs: labFacts(p), // out-of-range markers of the user's own reports (3 Dec)
     };
 }
 
@@ -252,9 +254,10 @@ function checkMeal(input, facts, { mode = 'logged' } = {}) {
     }
 
     const rank = { important: 0, caution: 1 };
-    return raw
-        .sort((a, b) => rank[a.level] - rank[b.level])
-        .map((r) => ({ code: r.code, level: r.level, text: TEXT[r.code](r.detail, mode), detail: r.detail }));
+    return [
+        ...raw.map((r) => ({ code: r.code, level: r.level, text: TEXT[r.code](r.detail, mode), detail: r.detail })),
+        ...labMealAlerts(hay, meal, facts), // report values: "Uric Acid 8.5 high -> mutton"
+    ].sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
 module.exports = { foodFacts, analyzeDish, dishViolations, checkMeal, normalizeDiet, TEXT };

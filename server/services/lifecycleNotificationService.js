@@ -156,14 +156,11 @@ const notifyVaultUpload = async (userId, reports) => {
     await sendPlain(userId, 'vault_upload', { ...COPY.vault_upload({ name, count: reports.length }), data: { actionUrl: '/vault' } });
 };
 
-// One push when a report finishes analysis: the first out-of-range marker if
-// there is one, otherwise the plain "decoded" message.
+// One push when a report finishes analysis: always the plain "decoded"
+// message ("{marker} needs attention" removed 3 Dec).
 const notifyReportReady = async (userId, report) => {
     const reportId = String(report?._id || '');
-    const [marker] = getAbnormalMarkers(report);
-    const type = marker ? 'report_attention' : 'report_ready';
-    const copy = marker ? COPY.report_attention({ marker }) : COPY.report_ready();
-    await sendPlain(userId, type, { ...copy, data: { actionUrl: `/reports/${reportId}`, reportId } });
+    await sendPlain(userId, 'report_ready', { ...COPY.report_ready(), data: { actionUrl: `/reports/${reportId}`, reportId } });
 };
 
 const notifyStreakMilestone = async (userId, days) => {
@@ -261,8 +258,9 @@ const runReportFollowupCron = async () => {
         const now = Date.now();
         const reports = await HealthReport.find({
             status: 'completed',
+            'owner.verdict': { $nin: ['needs_confirmation', 'family', 'other'] }, // never a family member's marker
             reportDate: { $gte: new Date(now - (RETEST_MAX_MONTHS + 1) * 31 * DAY_MS) },
-        }).sort({ user: 1, reportDate: -1 }).select('user reportDate createdAt aiAnalysis.healthScore aiAnalysis.metrics').lean();
+        }).sort({ user: 1, reportDate: -1 }).select('user reportDate createdAt aiAnalysis.metrics').lean();
 
         const byUser = new Map();
         for (const r of reports) {
@@ -271,22 +269,8 @@ const runReportFollowupCron = async () => {
             if (byUser.get(uid).length < 2) byUser.get(uid).push(r);
         }
 
+        // "Your score climbed" and the monthly "Time to recheck" removed 3 Dec.
         const sends = [];
-        for (const [uid, [latest, prev]] of byUser) {
-            // Score up: latest report scored 5+ points above the previous one, within the last 7 days.
-            const a = latest?.aiAnalysis?.healthScore;
-            const b = prev?.aiAnalysis?.healthScore;
-            if (prev && Number.isFinite(a) && Number.isFinite(b) && a - b >= 5 && now - new Date(latest.reportDate) <= 7 * DAY_MS) {
-                sends.push(() => sendOnce(uid, 'score_up', String(latest._id), { ...COPY.score_up({ points: Math.round(a - b) }), reportId: latest._id, data: { actionUrl: `/reports/${latest._id}` } }));
-            }
-
-            // Retest: once per month after the latest report, while it still has an out-of-range marker.
-            const [marker] = getAbnormalMarkers(latest);
-            const months = Math.floor((now - new Date(latest.reportDate)) / (30 * DAY_MS));
-            if (marker && months >= 1 && months <= RETEST_MAX_MONTHS && now - new Date(latest.createdAt) >= RETEST_MIN_UPLOAD_AGE_MS) {
-                sends.push(() => sendOnce(uid, 'retest', `${latest._id}:${months}`, { ...COPY.retest({ months, marker }), reportId: latest._id, data: { actionUrl: '/reports' } }));
-            }
-        }
         await inChunks(sends, 20, (fn) => fn());
         console.log(`[Lifecycle] report follow-ups: ${sends.length} eligible`);
     } catch (e) {

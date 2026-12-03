@@ -181,10 +181,20 @@ const POSITIVE_TITLE = /\b(great|good|solid|strong|excellent|perfect|well rested
  * the cases the model got wrong in production (praising activity on a
  * low-step day, calling a short night excellent) plus the overall link/tier.
  */
-function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening = false } = {}) {
+function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening = false, daytimeSleeper = false } = {}) {
   if (!categories) return [];
   const all = [parsed.title, parsed.description, parsed.summary].filter(Boolean).join(' ');
   const problems = [];
+  // Night / rotating shift (HealthProfile.lifestyle.workShift): the main sleep
+  // may be in the daytime, so "last night" / "tonight" can be wrong (2 Dec).
+  // Fluid limit (kidney / heart failure / cirrhosis ...): no water advice at all (2 Dec).
+  const waterLabel = categories.water ?? categories.waterVsGoal;
+  if (waterLabel === 'doctor_limit' && /\b(drink|sip|hydrat\w*|more water|glass(es)? of water|water (intake|goal)|bottle)\b/i.test(all)) {
+    problems.push('this person has a doctor\'s fluid limit: say nothing about drinking water, sipping or hydration');
+  }
+  if (daytimeSleeper && /\b(last night|tonight|this evening|at night)\b/i.test(all)) {
+    problems.push('this person works night or rotating shifts: say "your last sleep" and "before your next sleep", never "last night", "tonight", "this evening" or "at night"');
+  }
 
   // 1 Dec: the text must stay inside the band the numbers fall in.
   // Nothing logged has no amount ("calories and protein were low" with no meal logged).

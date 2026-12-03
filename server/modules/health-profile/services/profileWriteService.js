@@ -562,7 +562,24 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
         });
     }
 
-    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy, recalculateTargets };
+    // Out-of-range markers from the user's own reports (services/labFindings.js
+    // builds them). Derived like `targets`: only this writes it; it never
+    // touches conditions, goals or medicines. No write when nothing moved.
+    async function setLabFindings(userId, findings, { source = 'report', session } = {}) {
+        const { sameFindings } = require('./labFindings');
+        return write(userId, { source, session }, async (profile, ctx) => {
+            const next = { items: findings?.items || [], latestReportDate: findings?.latestReportDate || undefined, computedAt: ctx.now };
+            if (sameFindings(profile.labFindings, next)) return { changes: [] };
+            const old = profile.labFindings;
+            profile.labFindings = next;
+            return {
+                sections: ['labFindings'],
+                changes: [{ field: 'labFindings', action: 'recalculate', oldValue: (old?.items || []).map((i) => i.key), newValue: next.items.map((i) => i.key) }],
+            };
+        });
+    }
+
+    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy, recalculateTargets, setLabFindings };
 }
 
 // Sections whose change can move a goal number.
@@ -588,6 +605,10 @@ async function defaultAfterCommit(userId, sections, profile) {
         await Promise.all([
             cache.deletePattern(`profile:ctx:${userId}:*`),
             invalidateUserHealthCache(userId),
+            // Exercise calories / age targets read these (exerciseController, 15 min):
+            // a new weight or date of birth counts from the next log, not 15 min later.
+            cache.delete(`user_weight:${userId}`),
+            cache.delete(`user_age:${userId}`),
         ]);
     } catch (err) {
         console.error('[HealthProfile] cache invalidation failed:', err.message);

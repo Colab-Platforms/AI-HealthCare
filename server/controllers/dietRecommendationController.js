@@ -16,16 +16,35 @@ const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { withProfile } = require('../modules/health-profile/services/profileReadService');
 const { getSafetyConstraints, foodRulesText } = require('../modules/health-profile/services/safetyConstraints');
+const { OWN_REPORT_FILTER } = require('../modules/health-profile/services/reportOwnership'); // family reports never feed advice
 
 // The user's food safety rules from HealthProfile (allergies, intolerances,
 // restrictions, condition and medicine rules). Never throws: a failed read
 // gives '' and the prompt still carries allergies / conditions on its own.
 async function safetyRulesFor(userId) {
   try {
-    return foodRulesText(await getSafetyConstraints(userId));
+    const rules = foodRulesText(await getSafetyConstraints(userId));
+    // Lab results from the user's own reports (HealthProfile.labFindings, 3 Dec).
+    const lab = labSummaryLines(labFacts(await loadProfileForLabs(userId)));
+    const labText = lab.length ? `From the user's own lab reports (plan around these):\n${lab.map((l) => `- ${l}`).join('\n')}` : '';
+    return [rules, labText].filter(Boolean).join('\n');
   } catch (err) {
     console.error(`[DietPlan] safety rules unavailable for user ${userId}: ${err.message}`);
     return '';
+  }
+}
+
+const { labFacts, labSummaryLines, labConditionLabels } = require('../modules/health-profile/services/activityGuard/labRules');
+const loadProfileForLabs = (userId) => require('../modules/health-profile/services/profileReadService').loadProfile(userId);
+
+// "High blood sugar (lab report)" etc.: the food-DB plan's condition rules
+// (low GI, less fried / salt) pick these up like a profile condition. Never throws.
+async function labConditionsFor(userId) {
+  try {
+    return labConditionLabels(labFacts(await loadProfileForLabs(userId)));
+  } catch (err) {
+    console.error(`[DietPlan] lab findings unavailable for user ${userId}: ${err.message}`);
+    return [];
   }
 }
 
@@ -209,10 +228,17 @@ async function supplementProfileView(user, rec) {
     const facts = R.supplementFacts(await loadProfile(user._id));
     const alerts = [];
     const seen = new Set();
-    for (const sup of json.supplements || []) {
+    // What they already take: a suggestion that doubles a nutrient in it (a
+    // multivitamin already, and Vitamin D suggested) is flagged too (2 Dec).
+    const active = await require('../models/UserSupplement').find({ userId: user._id, status: 'active' }).select('name').lean().catch(() => []);
+    for (const [i, sup] of (json.supplements || []).entries()) {
       const found = R.checkSupplement({ name: sup.name }, facts);
-      if (found.length) sup.profileWarnings = found.map((a) => a.text.english);
-      for (const a of found) if (!seen.has(a.code)) { seen.add(a.code); alerts.push(a); }
+      const doubles = R.checkStack([...active.map((a) => ({ id: String(a._id), name: a.name })), { id: `suggested${i}`, name: sup.name }], facts)
+        .filter((a) => a.code.startsWith('sup_double_') && a.supplementIds.includes(`suggested${i}`))
+        .map((a) => ({ ...a, code: a.code.split('@')[0] }));
+      const all = [...found, ...doubles];
+      if (all.length) sup.profileWarnings = all.map((a) => a.text.english);
+      for (const a of all) if (!seen.has(a.code)) { seen.add(a.code); alerts.push(a); }
     }
     const guard = await getActivityGuard().checkSupplementPlan(user, { recId: json._id, alerts });
     return { recommendations: json, profileAlerts: guard.alerts, coach: guard.coach };
@@ -247,18 +273,14 @@ exports.generatePersonalizedDietPlan = async (req, res) => {
     }
 
     // Get latest health reports - ensure we use the correct field 'user'
-    const healthReports = await HealthReport.find({ user: userId })
+    const healthReports = await HealthReport.find({ user: userId, ...OWN_REPORT_FILTER })
       .sort({ createdAt: -1 })
       .limit(5);
 
     // Check if user has any reports
     const hasReports = healthReports.length > 0;
 
-    // Extract lab report insights (only if reports exist)
-    const labReportInsights = [];
     const deficiencies = [];
-    const reportConditions = [];
-
     if (hasReports) {
       healthReports.forEach(report => {
         if (report.aiAnalysis?.deficiencies && Array.isArray(report.aiAnalysis.deficiencies)) {
@@ -270,36 +292,16 @@ exports.generatePersonalizedDietPlan = async (req, res) => {
             });
           });
         }
-
-        if (report.aiAnalysis?.metrics) {
-          Object.entries(report.aiAnalysis.metrics).forEach(([key, metric]) => {
-            if (metric && typeof metric === 'object') {
-              labReportInsights.push({
-                parameter: key,
-                value: metric.value || '',
-                unit: metric.unit || '',
-                status: metric.status || 'noted',
-                reportId: report._id
-              });
-
-              if (metric.status !== 'normal') {
-                reportConditions.push({
-                  parameter: key,
-                  status: metric.status,
-                  value: metric.value
-                });
-              }
-            }
-          });
-        }
-
-        if (report.aiAnalysis?.keyFindings && Array.isArray(report.aiAnalysis.keyFindings)) {
-          report.aiAnalysis.keyFindings.forEach(finding => {
-            reportConditions.push({ finding });
-          });
-        }
       });
     }
+
+    // Lab results: HealthProfile.labFindings (newest value per marker across
+    // the user's own reports, out of range only), not every marker of the last
+    // 5 reports: those repeated old values that are normal again (3 Dec).
+    const labItems = (await loadProfileForLabs(userId).catch(() => null))?.labFindings?.items || [];
+    const labReportInsights = labItems.map((i) => ({ parameter: i.name || i.key, value: i.value, unit: i.unit || '', status: i.status, trend: i.trend, reportId: i.reportId }));
+    const reportConditions = labItems.map((i) => ({ parameter: i.name || i.key, status: i.status, value: i.value }));
+    const labConditions = await labConditionsFor(userId);
 
     // Goal and targets come from one resolver (active HealthGoal first, the
     // User mirror second — see services/dietTargets) so every generation path
@@ -384,7 +386,8 @@ exports.generatePersonalizedDietPlan = async (req, res) => {
       medicalConditions: [
         ...(user.profile?.medicalConditions || []),
         ...medicalHistoryConditions,
-        ...chronicConditions
+        ...chronicConditions,
+        ...labConditions, // "High blood sugar (lab report)": own lab results (3 Dec)
       ].filter((v, i, a) => v && a.indexOf(v) === i), // dedupe
       allergies: user.profile?.allergies || [],
       currentMedications: user.profile?.medicalHistory?.currentMedications || [],
@@ -1138,7 +1141,7 @@ exports.generateSupplementRecommendations = async (req, res) => {
     }
 
     // Get latest health reports - using correct field name 'user'
-    const healthReports = await HealthReport.find({ user: userId })
+    const healthReports = await HealthReport.find({ user: userId, ...OWN_REPORT_FILTER })
       .sort({ createdAt: -1 })
       .limit(5);
 
@@ -1375,7 +1378,7 @@ exports.generateDietAfterReport = async (userId) => {
     } : null;
 
     // Get latest report data
-    const healthReports = await HealthReport.find({ user: userId }).sort({ createdAt: -1 }).limit(3);
+    const healthReports = await HealthReport.find({ user: userId, ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).limit(3);
     const deficiencies = [];
     healthReports.forEach(r => {
       if (r.aiAnalysis?.deficiencies && Array.isArray(r.aiAnalysis.deficiencies)) {
@@ -1411,7 +1414,7 @@ exports.generateDietAfterReport = async (userId) => {
       country: user.foodPreferences?.country || 'India',
       state: user.foodPreferences?.state || null,
       city: user.foodPreferences?.city || null,
-      medicalConditions: user.profile?.medicalConditions || [],
+      medicalConditions: [...(user.profile?.medicalConditions || []), ...(await labConditionsFor(userId))], // + own lab results (3 Dec)
       allergies: user.profile?.allergies || [],
       // Was built above and never passed on, so diabetic users got no diabetes
       // context in auto-generated plans.

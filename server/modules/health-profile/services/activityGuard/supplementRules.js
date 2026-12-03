@@ -58,6 +58,7 @@ function supplementFacts(hp) {
         diet: normalizeDiet(p.diet && p.diet.preference),
         liver: /liver|hepat|cirrho/i.test(((p.conditions && p.conditions.items) || []).filter((x) => x.status !== 'resolved').map((x) => x.name).join(' ')) || c.conditionKeys.includes('fatty_liver'),
         anxiety: /anxiety|panic|bipolar|insomnia/i.test(mental),
+        labs: require('./labRules').labFacts(p), // out-of-range markers of the user's own reports (3 Dec)
     };
 }
 
@@ -159,8 +160,64 @@ function checkSupplement(sup, facts) {
         try { d = r.when(t, facts); } catch { d = null; }
         if (d) out.push({ code: r.code, level: r.level, text: r.text(name, facts, d) });
     }
+    for (const a of require('./labRules').labSupplementAlerts(name, t, facts)) out.push({ code: a.code, level: a.level, text: a.text });
     const rank = { important: 0, caution: 1 };
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
-module.exports = { checkSupplement, supplementFacts, RULES };
+// ── the whole routine (2 Dec) ───────────────────────────────────────────────
+// Nutrients with a known safe upper limit that people double up on without
+// noticing (a multivitamin + a separate D3 / iron / zinc). A multivitamin
+// counts as containing each of them.
+const UL_NUTRIENTS = [
+    { key: 'vitamin_d', label: 'Vitamin D', re: /vitamin\s*d\b|\bd3\b|\bd2\b|cholecalciferol|ergocalciferol|calcirol|uprise/i },
+    { key: 'vitamin_a', label: 'Vitamin A', re: /vitamin\s*a\b|retinol|beta[\s-]?carotene|cod liver/i },
+    { key: 'iron', label: 'Iron', re: /\biron\b|ferrous|ferric|haem|heme iron/i },
+    { key: 'zinc', label: 'Zinc', re: /\bzinc\b/i },
+    { key: 'calcium', label: 'Calcium', re: /calcium/i },
+    { key: 'vitamin_b6', label: 'Vitamin B6', re: /vitamin\s*b6\b|pyridoxine|b[\s-]?complex/i },
+    { key: 'selenium', label: 'Selenium', re: /selenium/i },
+];
+const MULTI = /multivitamin|multi[\s-]?vitamin|multi[\s-]?mineral|\bmulti\b|a[\s-]?to[\s-]?z|supradyn|revital|becosules|zincovit/i;
+const MULTI_HAS = new Set(['vitamin_d', 'vitamin_a', 'iron', 'zinc', 'vitamin_b6', 'selenium']);
+
+function nutrientsOf(name) {
+    const keys = new Set(UL_NUTRIENTS.filter((n) => n.re.test(name)).map((n) => n.key));
+    if (MULTI.test(name)) MULTI_HAS.forEach((k) => keys.add(k));
+    return keys;
+}
+
+const joinNames = (names) => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+// sups: [{ id, name, ingredients? }] (the user's active routine). Every alert
+// is per supplement (code@id), so a risk is raised once, when it first appears:
+// the profile changed (a new medicine / condition / allergy) or the routine did.
+function checkStack(sups, facts) {
+    if (!Array.isArray(sups) || !sups.length || !facts) return [];
+    const out = [];
+    for (const s of sups) {
+        for (const a of checkSupplement(s, facts)) {
+            out.push({
+                code: `${a.code}@${s.id}`, level: a.level, supplementId: String(s.id),
+                text: { english: `${s.name}: ${a.text.english}`, hinglish: `${s.name}: ${a.text.hinglish}` },
+            });
+        }
+    }
+    for (const n of UL_NUTRIENTS) {
+        const holders = sups.filter((s) => nutrientsOf(String(s.name || '')).has(n.key));
+        if (holders.length < 2) continue;
+        const names = holders.map((h) => h.name);
+        out.push({
+            code: `sup_double_${n.key}@${holders.map((h) => h.id).sort().join('+')}`, level: 'caution',
+            supplementIds: holders.map((h) => String(h.id)),
+            text: {
+                english: `${n.label} is in ${holders.length} of your supplements (${joinNames(names)}). Together they can go over the safe daily limit; check the labels with your doctor or pharmacist.`,
+                hinglish: `${n.label} aapke ${holders.length} supplements mein hai (${joinNames(names)}). Saath lene se safe daily limit cross ho sakti hai; doctor ya pharmacist se labels check karwaiye.`,
+            },
+        });
+    }
+    const rank = { important: 0, caution: 1 };
+    return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+
+module.exports = { checkSupplement, checkStack, supplementFacts, nutrientsOf, RULES };

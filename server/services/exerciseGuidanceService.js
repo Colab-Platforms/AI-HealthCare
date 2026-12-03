@@ -55,7 +55,8 @@ function getExerciseGuidance(age, goalType, profession = null) {
 
   const guidance = { ...base, ageBucket };
 
-  if (goalType === 'muscle_gain') {
+  // Youth keep their 60 min/day of activity: a muscle goal does not cut a growing child's cardio (2 Dec).
+  if (goalType === 'muscle_gain' && ageBucket !== 'youth') {
     guidance.strengthMinutesPerWeek = 120; // resistance training becomes the primary focus
     guidance.cardioMinutesPerWeek = 60; // minimal, recovery-focused only
   } else if (goalType === 'weight_loss') {

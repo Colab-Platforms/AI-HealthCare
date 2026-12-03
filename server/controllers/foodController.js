@@ -123,7 +123,7 @@ exports.handleDbQuickCheck = async (req, res, { imageInputs, foodDescription, ad
     // Health-profile check before eating (allergy / diet / medicine-food); runs alongside the save.
     const guardPromise = require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkMeal(req.user, {
       dishes: result.dishes.map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g), allergens: d.allergens, dietType: d.dietType, tags: d.tags })),
-      totals: { sugar: result.nutrition?.sugar, sodium: result.nutrition?.sodium, protein: result.protein },
+      totals: { sugar: result.nutrition?.sugar, sodium: result.nutrition?.sodium, protein: result.protein, fat: result.fats },
     }, { mode: 'precheck' });
     const foodCheck = await QuickFoodCheck.create({
       userId,

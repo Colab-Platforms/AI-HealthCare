@@ -30,8 +30,28 @@ exports.createSupplement = handle('createSupplement', async (req) => {
     return created(dto, { profileAlerts: guard.alerts, coach: guard.coach });
 });
 
+// The active routine against the CURRENT health profile (a medicine added
+// later, two products with the same nutrient): additive profileAlerts / coach.
+// Best effort: a failed check never fails the screen.
+async function stackAlerts(user) {
+    try {
+        const UserSupplement = require('../models/UserSupplement');
+        const sups = await UserSupplement.find({ userId: user._id, status: 'active' }).select('name form').lean();
+        const { getActivityGuard } = require('../modules/health-profile/services/activityGuard/guardService');
+        const guard = await getActivityGuard().checkSupplementStack(user, { supplements: sups.map((s) => ({ id: String(s._id), name: s.name, ingredients: [s.form].filter(Boolean) })) });
+        return { profileAlerts: guard.alerts, coach: guard.coach };
+    } catch (err) {
+        console.error('[Supplements] stack check failed:', err.message);
+        return { profileAlerts: [], coach: null };
+    }
+}
+const withStackAlerts = async (req, dataPromise) => {
+    const [data, extra] = await Promise.all([dataPromise, stackAlerts(req.user)]);
+    return { __status: 200, body: data, __extra: extra };
+};
+
 exports.listSupplements = handle('listSupplements', (req) =>
-    supplementService.listSupplements(req.user._id, req.query.tab));
+    withStackAlerts(req, supplementService.listSupplements(req.user._id, req.query.tab)));
 
 exports.getSupplement = handle('getSupplement', (req) =>
     supplementService.getSupplement(req.user._id, req.params.id, { calendarDays: req.query.calendarDays }));
@@ -43,7 +63,7 @@ exports.archiveSupplement = handle('archiveSupplement', (req) =>
     supplementService.archiveSupplement(req.user._id, req.params.id));
 
 exports.getToday = handle('getToday', (req) =>
-    supplementService.getToday(req.user._id, req.query.timezone));
+    withStackAlerts(req, supplementService.getToday(req.user._id, req.query.timezone)));
 
 exports.listDoses = handle('listDoses', (req) =>
     supplementService.listDoses(req.user._id, {

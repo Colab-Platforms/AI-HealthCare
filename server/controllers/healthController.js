@@ -34,6 +34,8 @@ const {
 } = require('../utils/alcoholLog');
 const { DRINK_CATALOG, isValidDrinkType, getSizeDefaults } = require('../config/drinkCatalog');
 const { getAlcoholAnalytics: getAlcoholAnalyticsService, AlcoholAnalyticsInputError } = require('../services/alcoholAnalyticsService');
+const { reportOwnership } = require('../modules/health-profile/services/reportOwnership');
+const { rebuildLabFindingsSafe } = require('../modules/health-profile/services/labFindings');
 const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 const withTimeout = (query, timeoutMs = 45000) => {
@@ -43,6 +45,116 @@ const withTimeout = (query, timeoutMs = 45000) => {
 // Dedupe concurrent dashboard cache-misses for the same user (avoids N parallel
 // DB-query bursts when a user has multiple tabs/requests hitting an expired cache)
 const dashboardInFlight = new Map();
+
+// Reports never produce a score (3 Dec): old reports still carry
+// aiAnalysis.healthScore in the DB, so it is stripped from every response.
+const OWN_REPORT_FILTER = { 'owner.verdict': { $nin: ['needs_confirmation', 'family', 'other'] } };
+const withoutScore = (analysis) => {
+  if (!analysis) return analysis;
+  const { healthScore, ...rest } = analysis.toObject ? analysis.toObject() : analysis;
+  return rest;
+};
+const isOwnReport = (report) => !report?.owner?.verdict || report.owner.verdict === 'self';
+
+// Pure name / age / gender check on what the analysis already extracted: no AI
+// call, ~0.01 ms. A user who already said "mine" on a re-analysis keeps it.
+async function decideOwner(userDoc, report) {
+  if (report.owner?.decidedBy === 'user') return report.owner;
+  const hp = await require('../models/HealthProfile')
+    .findOne({ user: userDoc._id }).select('basic.dateOfBirth basic.age basic.gender').lean();
+  const { verdict, reasons } = reportOwnership(report, { userName: userDoc.name, hp });
+  return { verdict, reasons, decidedBy: 'auto', decidedAt: new Date() };
+}
+
+// Score, long-term score and auto-comparison: run for the user's own report,
+// on upload or when the user confirms "this is mine".
+async function applyOwnReportEffects(userId, updatedReport) {
+  await User.updateOne({ _id: userId }, { $set: { 'healthMetrics.lastCheckup': new Date() } });
+
+  // Auto-Comparison.
+  //
+  // This used to match the previous report on an exact `reportType` string —
+  // but `reportType` is overwritten a few lines above with the AI-detected
+  // `documentType`, which drifts freely between uploads of the SAME panel
+  // ("Essential Health Check Panel" / "Health Checkup" / "Blood Test"). The
+  // lookup therefore almost never matched and comparisons silently never
+  // fired. Match on the stable `category` enum instead, then pick the
+  // candidate that actually shares the most markers.
+  try {
+    const candidates = await HealthReport.find({
+      user: userId,
+      category: updatedReport.category,
+      _id: { $ne: updatedReport._id },
+        ...OWN_REPORT_FILTER, // only own reports
+      status: 'completed',
+      createdAt: { $lt: updatedReport.createdAt }
+    }).sort({ createdAt: -1 }).limit(20);
+
+    const currentMetrics = updatedReport.aiAnalysis?.metrics || {};
+    const currentKeys = new Set(Object.keys(currentMetrics).map(canonicalMetricName));
+
+    // Canonicalise both sides at read time so reports saved before metric
+    // normalisation existed still match.
+    let prev = null;
+    let sharedKeys = [];
+    for (const candidate of candidates) {
+      const keys = Object.keys(candidate.aiAnalysis?.metrics || {}).map(canonicalMetricName);
+      const shared = keys.filter(k => currentKeys.has(k));
+      if (shared.length > sharedKeys.length) {
+        prev = candidate;
+        sharedKeys = shared;
+      }
+    }
+
+    // Require real overlap — comparing a lipid panel against a thyroid panel
+    // because both are `lab_report` would be worse than not comparing at all.
+    if (prev && prev.aiAnalysis && sharedKeys.length >= 2) {
+      // Per-marker deltas, now that shared markers are reliably identifiable.
+      const prevMetrics = {};
+      for (const [rawName, metric] of Object.entries(prev.aiAnalysis?.metrics || {})) {
+        prevMetrics[canonicalMetricName(rawName)] = metric;
+      }
+
+      const metricChanges = [];
+      for (const key of sharedKeys) {
+        const currentValue  = Number(currentMetrics[key]?.value);
+        const previousValue = Number(prevMetrics[key]?.value);
+        if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue)) continue;
+
+        const delta = currentValue - previousValue;
+        metricChanges.push({
+          name: key,
+          unit: currentMetrics[key]?.unit || prevMetrics[key]?.unit || '',
+          currentValue,
+          previousValue,
+          delta: Number(delta.toFixed(4)),
+          percentChange: previousValue !== 0 ? Number(((delta / Math.abs(previousValue)) * 100).toFixed(1)) : null,
+          currentStatus:  currentMetrics[key]?.status || null,
+          previousStatus: prevMetrics[key]?.status || null,
+        });
+      }
+
+        // Trend from markers: out of range -> normal is better, the reverse is worse.
+        const isOff = (st) => /high|low|abnormal|critical/i.test(String(st || ''));
+        const improved = metricChanges.filter(m => isOff(m.previousStatus) && !isOff(m.currentStatus)).length;
+        const worsened = metricChanges.filter(m => !isOff(m.previousStatus) && isOff(m.currentStatus)).length;
+        const overallTrend = improved > worsened ? 'improving' : worsened > improved ? 'declining' : 'stable';
+
+        updatedReport.comparison = {
+        previousReportId:   prev._id,
+        previousReportDate: prev.createdAt,
+        data: {
+          overallTrend,
+          improvedCount: improved,
+          worsenedCount: worsened,
+          sharedMetricCount: sharedKeys.length,
+          metricChanges,
+        }
+      };
+      await updatedReport.save();
+    }
+  } catch (e) { console.warn('Comparison failed:', e.message); }
+}
 
 /**
  * 🚀 BACKGROUND ANALYSIS PROCESSOR
@@ -139,6 +251,8 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     if (Number.isFinite(parsedAge) && parsedAge > 0 && parsedAge < 130) updatedReport.patientAge = parsedAge;
     if (aiAnalysis.patientGender) updatedReport.patientGender = String(aiAnalysis.patientGender).trim();
 
+    updatedReport.owner = await decideOwner(userDoc, updatedReport);
+
     updatedReport.markModified('aiAnalysis');
     await updatedReport.save();
 
@@ -148,101 +262,12 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     // report didn't change the user's Health DNA until the next day.
     await invalidateUserHealthCache(userId);
 
-    // Instant Report Score — recompute the composite Long-Term Health Score
-    // the moment analysis finishes, so the user sees an updated number
-    // same-second instead of waiting for the weekly cycle.
-    require('../utils/scoreRecompute').triggerLongTermScoreRecompute(userId);
-
-    // Update User Score
-    if (aiAnalysis.healthScore) {
-      await User.findByIdAndUpdate(userId, {
-        'healthMetrics.healthScore': aiAnalysis.healthScore,
-        'healthMetrics.lastCheckup': new Date()
-      });
+    // Whose report? Only the user's own report changes their score,
+    // comparison and diet plan; anything else waits for the user (3 Dec).
+    if (isOwnReport(updatedReport)) {
+      await applyOwnReportEffects(userId, updatedReport);
+      await rebuildLabFindingsSafe(userId); // out-of-range markers -> HealthProfile.labFindings
     }
-
-    // Auto-Comparison.
-    //
-    // This used to match the previous report on an exact `reportType` string —
-    // but `reportType` is overwritten a few lines above with the AI-detected
-    // `documentType`, which drifts freely between uploads of the SAME panel
-    // ("Essential Health Check Panel" / "Health Checkup" / "Blood Test"). The
-    // lookup therefore almost never matched and comparisons silently never
-    // fired. Match on the stable `category` enum instead, then pick the
-    // candidate that actually shares the most markers.
-    try {
-      const candidates = await HealthReport.find({
-        user: userId,
-        category: updatedReport.category,
-        _id: { $ne: reportId },
-        status: 'completed',
-        createdAt: { $lt: updatedReport.createdAt }
-      }).sort({ createdAt: -1 }).limit(20);
-
-      const currentMetrics = updatedReport.aiAnalysis?.metrics || {};
-      const currentKeys = new Set(Object.keys(currentMetrics).map(canonicalMetricName));
-
-      // Canonicalise both sides at read time so reports saved before metric
-      // normalisation existed still match.
-      let prev = null;
-      let sharedKeys = [];
-      for (const candidate of candidates) {
-        const keys = Object.keys(candidate.aiAnalysis?.metrics || {}).map(canonicalMetricName);
-        const shared = keys.filter(k => currentKeys.has(k));
-        if (shared.length > sharedKeys.length) {
-          prev = candidate;
-          sharedKeys = shared;
-        }
-      }
-
-      // Require real overlap — comparing a lipid panel against a thyroid panel
-      // because both are `lab_report` would be worse than not comparing at all.
-      if (prev && prev.aiAnalysis && sharedKeys.length >= 2) {
-        const currentScore  = updatedReport.aiAnalysis?.healthScore || 0;
-        const previousScore = prev.aiAnalysis?.healthScore || 0;
-        const diff = currentScore - previousScore;
-        const overallTrend = diff > 3 ? 'improving' : diff < -3 ? 'declining' : 'stable';
-
-        // Per-marker deltas, now that shared markers are reliably identifiable.
-        const prevMetrics = {};
-        for (const [rawName, metric] of Object.entries(prev.aiAnalysis?.metrics || {})) {
-          prevMetrics[canonicalMetricName(rawName)] = metric;
-        }
-
-        const metricChanges = [];
-        for (const key of sharedKeys) {
-          const currentValue  = Number(currentMetrics[key]?.value);
-          const previousValue = Number(prevMetrics[key]?.value);
-          if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue)) continue;
-
-          const delta = currentValue - previousValue;
-          metricChanges.push({
-            name: key,
-            unit: currentMetrics[key]?.unit || prevMetrics[key]?.unit || '',
-            currentValue,
-            previousValue,
-            delta: Number(delta.toFixed(4)),
-            percentChange: previousValue !== 0 ? Number(((delta / Math.abs(previousValue)) * 100).toFixed(1)) : null,
-            currentStatus:  currentMetrics[key]?.status || null,
-            previousStatus: prevMetrics[key]?.status || null,
-          });
-        }
-
-        updatedReport.comparison = {
-          previousReportId:   prev._id,
-          previousReportDate: prev.createdAt,
-          data: {
-            overallTrend,
-            scoreDiff:     diff,
-            currentScore,
-            previousScore,
-            sharedMetricCount: sharedKeys.length,
-            metricChanges,
-          }
-        };
-        await updatedReport.save();
-      }
-    } catch (e) { console.warn('Comparison failed:', e.message); }
 
     // Email Notification
     try { await emailService.sendReportAnalysisComplete(userDoc.email, userDoc.name, reportId); }
@@ -256,7 +281,7 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     try {
       const PersonalizedDietPlan = require('../models/PersonalizedDietPlan');
       const existingPlan = await PersonalizedDietPlan.findOne({ userId, isActive: true, status: 'completed' });
-      if (!existingPlan) {
+      if (!existingPlan && isOwnReport(updatedReport)) {
         const isVercel = !!(process.env.VERCEL || process.env.VERCEL_ID);
         if (isVercel) {
           // On Vercel: dispatch diet as separate QStash job (setImmediate is unreliable on serverless)
@@ -377,7 +402,7 @@ exports.uploadReport = async (req, res) => {
       isPastReport,
       isPrescription,
       reportDate: req.body.reportDate ? new Date(req.body.reportDate) : new Date(),
-      aiAnalysis: { summary: 'Analysis in progress...', healthScore: 0 }
+      aiAnalysis: { summary: 'Analysis in progress...' }
     };
 
     // Add prescription details if it's a prescription
@@ -472,10 +497,10 @@ exports.getReports = async (req, res) => {
     );
 
     // Add isAnalyzedReport flag for frontend (HealthReport documents are always analyzed)
-    const reportsWithFlag = reports.map(r => ({
-      ...r.toObject(),
-      isAnalyzedReport: true
-    }));
+    const reportsWithFlag = reports.map(r => {
+      const o = r.toObject();
+      return { ...o, aiAnalysis: withoutScore(o.aiAnalysis), owner: o.owner?.verdict ? o.owner : { verdict: 'self' }, isAnalyzedReport: true };
+    });
 
     // Failed reports are now retained rather than deleted (a transient AI error
     // used to destroy the upload). They are surfaced in their own key so the
@@ -520,6 +545,8 @@ exports.getReportById = async (req, res) => {
     const rawUrl = reportObj.originalFile?.cloudinaryUrl || reportObj.originalFile?.path;
     const reportWithFlag = {
       ...reportObj,
+      aiAnalysis: withoutScore(reportObj.aiAnalysis),
+      owner: reportObj.owner?.verdict ? reportObj.owner : { verdict: 'self' },
       isAnalyzedReport: true,
       signedFileUrl: rawUrl ? cloudinary.generateSignedUrl(rawUrl) : null,
     };
@@ -533,7 +560,7 @@ exports.getReportById = async (req, res) => {
 exports.getReportStatus = async (req, res) => {
   try {
     const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id })
-      .select('status aiAnalysis.summary aiAnalysis.healthScore reportType createdAt');
+      .select('status aiAnalysis.summary reportType createdAt owner');
     if (!report) return res.status(404).json({ message: 'Report not found' });
 
     // 🔧 AUTO-RECOVER: If report stuck in 'processing' for >10 minutes, mark as failed
@@ -550,7 +577,6 @@ exports.getReportStatus = async (req, res) => {
           id: report._id,
           status: 'failed',
           reportType: report.reportType,
-          healthScore: 0,
           summary: 'Analysis timed out. Please delete this report and re-upload to try again.',
           createdAt: report.createdAt
         });
@@ -561,8 +587,8 @@ exports.getReportStatus = async (req, res) => {
       id: report._id,
       status: report.status,
       reportType: report.reportType,
-      healthScore: report.aiAnalysis?.healthScore || 0,
       summary: report.aiAnalysis?.summary || '',
+      owner: report.owner?.verdict || 'self', // 'needs_confirmation' -> app asks "Is this your report?"
       createdAt: report.createdAt
     });
   } catch (error) {
@@ -577,6 +603,7 @@ exports.compareWithPrevious = async (req, res) => {
     const previousReport = await HealthReport.findOne({
       user: req.user._id,
       reportType: currentReport.reportType,
+      ...OWN_REPORT_FILTER,
       _id: { $ne: currentReport._id },
       status: 'completed',
       createdAt: { $lt: currentReport.createdAt }
@@ -585,8 +612,8 @@ exports.compareWithPrevious = async (req, res) => {
     const comparison = await compareReports(currentReport, previousReport, req.user.profile);
     res.json({
       comparison,
-      currentReport: { _id: currentReport._id, reportType: currentReport.reportType, createdAt: currentReport.createdAt, healthScore: currentReport.aiAnalysis?.healthScore },
-      previousReport: { _id: previousReport._id, reportType: previousReport.reportType, createdAt: previousReport.createdAt, healthScore: previousReport.aiAnalysis?.healthScore }
+      currentReport: { _id: currentReport._id, reportType: currentReport.reportType, createdAt: currentReport.createdAt },
+      previousReport: { _id: previousReport._id, reportType: previousReport.reportType, createdAt: previousReport.createdAt }
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -613,15 +640,15 @@ exports.chatAboutReport = async (req, res) => {
 exports.getHealthHistory = async (req, res) => {
   try {
     const { reportType } = req.query;
-    const filter = { user: req.user._id, status: 'completed' };
+    const filter = { user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER };
     if (reportType) filter.reportType = reportType;
     const reports = await HealthReport.find(filter)
-      .select('reportType createdAt aiAnalysis.healthScore aiAnalysis.metrics aiAnalysis.keyFindings')
+      .select('reportType createdAt aiAnalysis.metrics aiAnalysis.keyFindings')
       .sort({ createdAt: -1 }).limit(20);
     const grouped = {};
     reports.forEach(r => {
       if (!grouped[r.reportType]) grouped[r.reportType] = [];
-      grouped[r.reportType].push({ _id: r._id, date: r.createdAt, healthScore: r.aiAnalysis?.healthScore, metrics: r.aiAnalysis?.metrics, keyFindings: r.aiAnalysis?.keyFindings });
+      grouped[r.reportType].push({ _id: r._id, date: r.createdAt, metrics: r.aiAnalysis?.metrics, keyFindings: r.aiAnalysis?.keyFindings });
     });
     res.json({ history: grouped, totalReports: reports.length });
   } catch (error) {
@@ -646,11 +673,11 @@ exports.getHealthTrends = async (req, res) => {
       return res.json(cached);
     }
 
-    const filter = { user: req.user._id, status: 'completed', 'aiAnalysis.healthScore': { $gt: 0 } };
+    const filter = { user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER };
     if (reportType) filter.reportType = reportType;
 
     const reports = await HealthReport.find(filter)
-      .select('reportType createdAt aiAnalysis.healthScore aiAnalysis.metrics')
+      .select('reportType createdAt aiAnalysis.metrics')
       .sort({ createdAt: 1 })
       .limit(50)
       .lean();
@@ -659,13 +686,7 @@ exports.getHealthTrends = async (req, res) => {
       return res.json({ healthScoreTrend: [], metricTrends: {}, availableMetrics: [] });
     }
 
-    // Health score over time
-    const healthScoreTrend = reports.map(r => ({
-      date: r.createdAt,
-      score: r.aiAnalysis?.healthScore || 0,
-      reportId: r._id,
-      reportType: r.reportType
-    }));
+    const healthScoreTrend = []; // reports no longer have a score (3 Dec); key kept for old app builds
 
     // Collect all metric keys across all reports, canonicalised.
     //
@@ -699,7 +720,6 @@ exports.getHealthTrends = async (req, res) => {
             status: m.status || 'normal',
             normalRange: m.normalRange || '',
             reportId: r._id,
-            healthScore: r.aiAnalysis?.healthScore || 0
           });
         }
       });
@@ -793,8 +813,8 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
     // Process reports
     const processingReport = reports.find(r => r.status === 'processing');
     const completedReports = reports.filter(r => r.status === 'completed');
-    const healthScores = completedReports.map(r => ({ date: r.createdAt, score: r.aiAnalysis?.healthScore || 0, type: r.reportType })).reverse();
-    const latestReport = completedReports[0];
+    const healthScores = []; // reports no longer have a score (3 Dec); key kept for old app builds
+    const latestReport = completedReports.find(isOwnReport); // family reports never drive the dashboard
     const reportTypeCounts = {};
     reports.forEach(r => { reportTypeCounts[r.reportType] = (reportTypeCounts[r.reportType] || 0) + 1; });
     const latestComparison = latestReport?.comparison?.data
@@ -895,9 +915,10 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
     // reqUser is already a plain object (protect uses .lean()), so no toObject().
     // `nutritionGoal` is replaced: a lean read still carries the old stored field until the migration unsets it.
     const { password, __v, nutritionGoal: _staleNutritionGoal, ...trimmedUser } = reqUser;
+    if (trimmedUser.healthMetrics) { const { healthScore: _oldReportScore, ...hm } = trimmedUser.healthMetrics; trimmedUser.healthMetrics = hm; }
     const dashboardData = {
       user: { ...trimmedUser, nutritionGoal },
-      healthScores, latestAnalysis: latestReport?.aiAnalysis, latestReportId: latestReport?._id, processingReport, latestComparison,
+      healthScores, latestAnalysis: withoutScore(latestReport?.aiAnalysis), latestReportId: latestReport?._id, processingReport, latestComparison,
       totalReports, recentReports: reports.slice(0, 5), reportTypeCounts, history,
       // null here means "no device/manual reading today" — distinct from a
       // genuine, logged zero. hasWearableConnected lets the UI choose copy
@@ -908,7 +929,8 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
       goals: {
         steps: getStepGoal(userWithLogs).goalSteps,
         sleep: getSleepGoal(userWithLogs).goalHours,
-        water: userWithLogs?.profile?.lifestyle?.waterGoalMl || 2000, // ml — directly comparable to history[].water / nutritionData.waterIntake, no glass conversion needed
+        water: await require('../modules/health-profile/services/goalReader').loadWaterTargets(req.user._id)
+          .then((w) => (w ? w.goalMl : (userWithLogs?.profile?.lifestyle?.waterGoalMl || 2000))), // HealthProfile (waterTargets); null = doctor's fluid limit // ml — directly comparable to history[].water / nutritionData.waterIntake, no glass conversion needed
         weight: nutritionGoal?.targetWeight || 70, calories: calorieGoal, protein: nutritionGoal?.proteinGoal || 150, carbs: nutritionGoal?.carbsGoal || 200, fats: nutritionGoal?.fatGoal || 65
       },
       alcoholToday: alcoholSummary.today, alcoholTodayUnits: alcoholSummary.todayUnits,
@@ -951,12 +973,67 @@ exports.getMetricInfo = async (req, res) => {
   }
 };
 
+/**
+ * PATCH /reports/:id/owner  { owner: 'self' | 'family' | 'other', relation?, memberName? }
+ * The user's answer to "Is this your report?" (3 Dec). 'self' applies the
+ * score + comparison now; 'family' / 'other' takes the report out of the
+ * user's own score and comparisons (also when it was auto-taken as theirs).
+ */
+const OWNER_RELATIONS = ['father', 'mother', 'spouse', 'child', 'sibling', 'grandparent', 'other_family'];
+exports.setReportOwner = async (req, res) => {
+  try {
+    const { owner, relation, memberName } = req.body || {};
+    if (!['self', 'family', 'other'].includes(owner)) {
+      return res.status(400).json({ success: false, code: 'INVALID_OWNER', message: "owner must be 'self', 'family' or 'other'" });
+    }
+    if (owner === 'family' && relation && !OWNER_RELATIONS.includes(relation)) {
+      return res.status(400).json({ success: false, code: 'INVALID_RELATION', message: `relation must be one of: ${OWNER_RELATIONS.join(', ')}` });
+    }
+    const name = owner === 'family' && typeof memberName === 'string' ? memberName.trim().slice(0, 80) : undefined;
+
+    const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
+
+    const wasOwn = isOwnReport(report);
+    report.owner = {
+      verdict: owner,
+      reasons: report.owner?.reasons || [],
+      relation: owner === 'family' ? (relation || 'other_family') : undefined,
+      memberName: name || undefined,
+      decidedBy: 'user',
+      decidedAt: new Date(),
+    };
+    if (owner !== 'self') report.comparison = undefined;
+    await report.save();
+
+    const userId = req.user._id;
+    if (owner === 'self' && report.status === 'completed' && !wasOwn) {
+      await applyOwnReportEffects(userId, report);
+    }
+    if (owner === 'self' ? !wasOwn : wasOwn) await rebuildLabFindingsSafe(userId);
+    if (owner !== 'self' && wasOwn) {
+      // Undo: comparisons that used this report.
+      await HealthReport.updateMany({ user: userId, 'comparison.previousReportId': report._id }, { $unset: { comparison: 1 } });
+    }
+    await invalidateUserHealthCache(userId);
+    cache.delete(`reports:${userId}`);
+    cache.delete(`dashboard:${userId}`);
+
+    const fresh = await HealthReport.findById(report._id).select('owner comparison').lean();
+    res.json({ success: true, owner: fresh.owner, comparison: fresh.comparison || null });
+  } catch (error) {
+    console.error('setReportOwner failed:', error.message);
+    res.status(500).json({ success: false, message: 'Could not update report owner' });
+  }
+};
+
 exports.deleteReport = async (req, res) => {
   try {
     const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
     if (!report) return res.status(404).json({ message: 'Report not found' });
     if (report.originalFile?.path && fs.existsSync(report.originalFile.path)) fs.unlinkSync(report.originalFile.path);
     await HealthReport.deleteOne({ _id: req.params.id });
+    if (isOwnReport(report)) await rebuildLabFindingsSafe(req.user._id); // its markers leave HealthProfile too
     const uid = req.user._id.toString();
     cache.delete(`reports:${uid}`);
     cache.delete(userKeys(uid).chatReports);
@@ -991,7 +1068,7 @@ exports.aiChat = async (req, res) => {
     }
 
     const finalHistory = conversationHistory || chatHistory || [];
-    const latestReport = await HealthReport.findOne({ user: req.user._id, status: 'completed' }).sort({ createdAt: -1 });
+    const latestReport = await HealthReport.findOne({ user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 });
     const systemPrompt = `Helpful health awareness assistant for ${req.user.name}. Context from latest report: ${latestReport?.aiAnalysis?.summary || 'None'}. Reply in plain text only — no markdown, no asterisks, no hashtags.`;
 
     const { makeAnthropicRequest, CLAUDE_HAIKU_MODEL } = require('../services/aiService');
@@ -1051,7 +1128,7 @@ exports.getChallengeData = async (req, res) => {
 
 exports.getReportComparison = async (req, res) => {
   try {
-    const reports = await HealthReport.find({ user: req.user._id, status: 'completed' }).sort({ createdAt: -1 }).limit(10);
+    const reports = await HealthReport.find({ user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).limit(10);
     if (reports.length === 0) return res.json({ hasData: false });
     res.json({ hasData: true, reports });
   } catch (error) {
@@ -1094,7 +1171,7 @@ exports.getHealthDNA = async (req, res) => {
 
     // 1. Gather all data
     const [reports, vitals, nutrition] = await Promise.all([
-      HealthReport.find({ user: req.user._id, status: 'completed' }).sort({ createdAt: -1 }),
+      HealthReport.find({ user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }),
       HealthMetric.find({ userId: req.user._id }).sort({ recordedAt: -1 }).limit(10),
       NutritionSummary.find({ userId: req.user._id }).sort({ date: -1 }).limit(7)
     ]);

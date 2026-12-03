@@ -4,6 +4,7 @@ const FCMToken     = require('../models/FCMToken');
 const NudgeLog     = require('../models/NudgeLog');
 const User         = require('../models/User');
 const { sendToUser } = require('./fcmService');
+const { OWN_REPORT_FILTER } = require('../modules/health-profile/services/reportOwnership'); // family reports never feed advice
 
 const BATCH_SIZE  = 50;
 const BATCH_DELAY = 2 * 60 * 1000; // 2 minutes between batches
@@ -61,6 +62,7 @@ const getFollowupEligible = async () => {
 
   const reports = await HealthReport.find({
     status: 'completed',
+    ...OWN_REPORT_FILTER,
     reportDate: { $gte: fourDaysAgo, $lte: threeDaysAgo },
   }).select('user reportType reportDate aiAnalysis').lean();
 
@@ -225,8 +227,8 @@ const runNudgeCron = async () => {
   try {
     // Collect all eligible users across all trigger types
     const [followups, scoreDrops, inactive] = await Promise.all([
-      getFollowupEligible(),
-      getScoreDropEligible(),
+      [], // 3-day report follow-up removed 3 Dec
+      [], // "Your score dipped" turned off (3 Dec): reports no longer produce a score
       getInactivityEligible(),
     ]);
 

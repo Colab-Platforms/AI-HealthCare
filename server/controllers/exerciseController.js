@@ -13,8 +13,6 @@ const { estimateSteps, estimateAvgPace, computeSessionVolumeKg } = require('../u
 const { isValidActivityId, groupCatalog } = require('../config/activityCatalog');
 const { calculateDailyScore } = require('../services/dailyHealthScoreService');
 const { getExerciseAdherence, ExerciseAdherenceInputError } = require('../services/exerciseAdherenceService');
-const { getExerciseGuidance } = require('../services/exerciseGuidanceService');
-const HealthGoal = require('../models/HealthGoal');
 const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 // Lines of exercise precautions ([] when none or unavailable): additive to the response.
 const { exercisePrecautions } = require('../modules/health-profile/services/safetyConstraints');
@@ -336,15 +334,12 @@ exports.getExerciseAdherenceData = async (req, res) => {
       : 'weekly';
     const { date, startDate, endDate } = req.query;
 
-    // Goal from HealthProfile with GOALS_IN_PROFILE on (plan step 6); else the stored goal.
-    const reader = require('../modules/health-profile/services/goalReader');
-    const healthGoal = (reader.goalsInProfile() && reader.goalFromProfile(await reader.loadGoalProfile(req.user._id).catch(() => null)))
-      || await withTimeout(HealthGoal.findOne({ userId: req.user._id, isActive: true }).sort({ createdAt: -1 }));
-    if (!healthGoal) {
-      return res.status(404).json({ success: false, message: 'Set your fitness goal first to get exercise targets' });
+    // Targets from HealthProfile (exerciseTargets): the user's own weekly minutes,
+    // else the age + goal recommendation. The same numbers every screen shows.
+    const guidance = await require('../modules/health-profile/services/goalReader').loadExerciseTargets(req.user._id);
+    if (!guidance) {
+      return res.status(404).json({ success: false, code: 'PROFILE_AGE_MISSING', message: 'Add your date of birth in your health profile to get exercise targets' });
     }
-    const user = await User.findById(req.user._id).select('profile.profession').lean().then(withProfile);
-    const guidance = getExerciseGuidance(healthGoal.age, healthGoal.goalType, user?.profile?.profession || null);
 
     const data = await getExerciseAdherence(req.user._id, range, { date, startDate, endDate }, {
       cardioMinutesPerWeek: guidance.cardioMinutesPerWeek,
@@ -353,7 +348,19 @@ exports.getExerciseAdherenceData = async (req, res) => {
 
     // Exercise precautions from the health profile (injuries, disabilities, conditions, age 65+).
     const precautions = await exercisePrecautions(req.user._id);
-    res.json({ success: true, ...data, precautions });
+    res.json({
+      success: true,
+      ...data,
+      targets: {
+        activeMinutesPerWeek: guidance.activeMinutesPerWeek,
+        cardioMinutesPerWeek: guidance.cardioMinutesPerWeek,
+        strengthMinutesPerWeek: guidance.strengthMinutesPerWeek,
+        source: guidance.source,
+        focus: guidance.focus,
+        guidelineNote: guidance.guidelineNote,
+      },
+      precautions,
+    });
   } catch (error) {
     if (error instanceof ExerciseAdherenceInputError) {
       return res.status(400).json({ success: false, message: error.message });

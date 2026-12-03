@@ -196,10 +196,13 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
   // (WHO/ACSM/CDC) guidance, not self-learning (see exerciseGuidanceService.js).
   // Falls back to User.profile.age when there's no active HealthGoal yet
   // (getExerciseGuidance defaults goalType to no override in that case).
-  const guidance = getExerciseGuidance(
-    healthGoal?.age ?? user?.profile?.age,
-    healthGoal?.goalType ?? null,
-  );
+  // HealthProfile targets (exerciseTargets), same numbers as adherence and the
+  // goal screen; the formula only for a profile without an age.
+  const guidance = (await require('../modules/health-profile/services/goalReader').loadExerciseTargets(userId))
+    || getExerciseGuidance(
+      healthGoal?.age ?? user?.profile?.age,
+      healthGoal?.goalType ?? null,
+    );
   const dailyCardioTarget = guidance.cardioMinutesPerWeek / 7;
   const stepGoal = getStepGoal(user, healthGoal?.age ?? user?.profile?.age).goalSteps;
 
@@ -396,7 +399,11 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
   // their doctor's instructions, and nudge them toward genuinely unsafe
   // intake. This is the one component that can cause harm rather than just
   // report a wrong number, so it is dropped rather than softened. ---
-  const fluidRestricted = conditions.some((c) =>
+  // Goal and fluid limit from HealthProfile (waterTargets, 2 Dec) with this
+  // config's list; the old check on the User view is kept as a second net.
+  const water = await require('../modules/health-profile/services/goalReader')
+    .loadWaterTargets(userId, { fluidRestrictedConditions: config.fluidRestrictedConditions });
+  const fluidRestricted = Boolean(water?.fluidRestricted) || conditions.some((c) =>
     (config.fluidRestrictedConditions || []).some((f) => c.includes(f)),
   );
 
@@ -406,7 +413,7 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
   // NutritionSummary.waterIntake is MILLILITRES. It used to be scored as a
   // glass count against 8, so 100 ml read as "100 glasses" and scored 100.
   // Scored in ml against the user's own goal (the one the water screen shows).
-  const waterGoalMl = waterGoalMlOf(user);
+  const waterGoalMl = water?.goalMl ?? waterGoalMlOf(user);
   let hydrationScore = null;
   if (!fluidRestricted && nutritionSummary && nutritionSummary.waterIntake > 0) {
     const waterMl = nutritionSummary.waterIntake;

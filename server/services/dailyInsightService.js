@@ -652,7 +652,7 @@ Write the insight for this date.`;
 
 // Age is the only numeric profile field — left out so nothing numeric
 // reaches the model at all.
-const toPromptProfile = ({ age, safetyText, foodFacts, ...rest }) => rest;
+const toPromptProfile = ({ age, safetyText, foodFacts, daytimeSleeper, waterGoalMl, fluidRestricted, ...rest }) => rest;
 
 // The day before's labels (and message) so the text can say "better than the
 // night before" — the kind of continuity that reads as a person who has been
@@ -714,7 +714,7 @@ const INSIGHT_LLM_TIMEOUT_MS = 15000;
 
 // Bump whenever the prompts change meaningfully: a cached insight written
 // under an older version is regenerated once, even if its labels are equal.
-const INSIGHT_PROMPT_VERSION = 10; // 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
+const INSIGHT_PROMPT_VERSION = 11; // 11 (2 Dec): night / rotating shift wording + sleep notes from HealthProfile; 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
 
 // A finished insight that names a food this user must not eat (allergy,
 // celiac, diet type, Jain, intolerance, restriction) goes back for a rewrite,
@@ -801,7 +801,7 @@ async function composeInsight({ userId, profile, insightType, sourceDate, data }
       text = draft;
       problems = [
         ...findTextProblems(draft, { dayIsOver }),
-        ...findLabelProblems(draft, categories, insightType, { liveBeforeEvening: !dayIsOver && !aboutLastNight && istHour() < 16 }),
+        ...findLabelProblems(draft, categories, insightType, { liveBeforeEvening: !dayIsOver && !aboutLastNight && istHour() < 16, daytimeSleeper: profile?.daytimeSleeper }),
         ...findRepeatProblems(draft.description, { example, previousMessage: previous?.message }),
         ...findSafetyProblems(draft, profile?.foodFacts),
       ];
@@ -907,12 +907,25 @@ async function insightSafety(userId) {
     if (!hp) return {};
     const { buildSafetyConstraints, foodRulesText, exerciseRulesText } = require('../modules/health-profile/services/safetyConstraints');
     const c = buildSafetyConstraints(hp);
+    // Sleep (2 Dec): night / rotating shift and sleep safety notes (apnea,
+    // insomnia, sleep medicine) from the same HealthProfile.
+    const sleep = require('../modules/health-profile/services/sleepTargets').sleepTargets(hp);
+    const water = require('../modules/health-profile/services/waterTargets').waterTargets(hp);
     const lines = [
       c.food.dietType && `DIET TYPE: ${c.food.dietType}`,
       foodRulesText(c),
       exerciseRulesText(c),
+      sleep.daytimeSleeper && `WORK SHIFT: ${sleep.shift}. Their main sleep may be in the daytime: say "your last sleep" (never "last night") and "before your next sleep" (never "tonight" / "this evening").`,
+      ...sleep.notes.filter((n) => n.code !== 'shift_sleep').map((n) => `SLEEP NOTE: ${n.english}`),
+      water.fluidRestricted && 'FLUID LIMIT: their condition usually comes with a doctor\'s fluid limit. Never tell them to drink more water, sip, or hydrate; say nothing about water amounts.',
     ].filter(Boolean).join('\n');
-    return { safetyText: lines || null, foodFacts: require('../modules/health-profile/services/activityGuard/foodRules').foodFacts(hp) };
+    return {
+      safetyText: lines || null,
+      foodFacts: require('../modules/health-profile/services/activityGuard/foodRules').foodFacts(hp),
+      daytimeSleeper: sleep.daytimeSleeper,
+      waterGoalMl: water.goalMl,
+      fluidRestricted: water.fluidRestricted,
+    };
   } catch (err) {
     console.warn(`[DailyInsight] health rules not loaded for user ${userId}: ${err.message}`);
     return {};
@@ -924,7 +937,11 @@ async function insightSafety(userId) {
 // IST, but describes the finished day — never "so far" wording.
 async function collectDataForType(insightType, userId, sourceDate, { user, profile, overallData, isFinal = false }) {
   // Same default the lifestyle-goals API reports when the user never set one.
-  const waterGoalMl = user?.profile?.lifestyle?.waterGoalMl || 2000;
+  // HealthProfile water goal (waterTargets): own goal, else the recommendation;
+  // fluid-restricted: no goal and no water advice (the doctor's limit applies).
+  const fluidRestricted = Boolean(profile?.fluidRestricted);
+  const waterGoalMl = fluidRestricted ? null : (profile?.waterGoalMl ?? user?.profile?.lifestyle?.waterGoalMl ?? 2000);
+  if (insightType === 'hydration' && fluidRestricted) return null; // no hydration card at all
   const isPartialDay = !isFinal && sourceDate === istDateKey();
   // With isPartialDay, decides whether the live card is in the "day just
   // started" window where comparing with the day before still makes sense.
@@ -1037,13 +1054,14 @@ async function collectDataForType(insightType, userId, sourceDate, { user, profi
       isPartialDay,
       beforeNoon,
       waterGoalMl,
+      fluidRestricted,
     };
   }
   if (!overallData) return null;
   const typeData = insightData[insightType](overallData);
   if (insightType === 'nutrition') {
     return {
-      ...typeData, waterGoalMl, isPartialDay, beforeNoon,
+      ...typeData, waterGoalMl, fluidRestricted, isPartialDay, beforeNoon,
       // How active the day was, so "meals too light" or "not enough protein"
       // is only tied to a workout or a big day when there was one.
       workouts: overallData.workouts,
@@ -1320,12 +1338,12 @@ async function findStaleInsights(userId, cachedInsights) {
  */
 // The plain label-built card, only if it passes every check the LLM text must.
 function safeFallback(insightType, labels, profile) {
-  const plain = require('./insightFallback').fallbackInsight(insightType, labels);
+  const plain = require('./insightFallback').fallbackInsight(insightType, labels, { daytimeSleeper: profile?.daytimeSleeper });
   if (!plain) return null;
   const dayIsOver = !isLiveDay(labels.dayStatus) && !OWN_SOURCE_TYPES.has(insightType);
   const problems = [
     ...findTextProblems(plain, { dayIsOver }),
-    ...findLabelProblems(plain, labels, insightType, { liveBeforeEvening: !dayIsOver && !OWN_SOURCE_TYPES.has(insightType) && istHour() < 16 }),
+    ...findLabelProblems(plain, labels, insightType, { liveBeforeEvening: !dayIsOver && !OWN_SOURCE_TYPES.has(insightType) && istHour() < 16, daytimeSleeper: profile?.daytimeSleeper }),
     ...findSafetyProblems(plain, profile?.foodFacts),
   ];
   return problems.length ? null : plain;
@@ -1384,7 +1402,7 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
         // card than a wrong one. The next write or open tries again.
         const oldCardWrong = card && freshLabels && (
           !sameCategories(freshLabels, card.dataSnapshot?.categories)
-          || findLabelProblems(card, freshLabels, insightType).length > 0
+          || findLabelProblems(card, freshLabels, insightType, { daytimeSleeper: profile?.daytimeSleeper }).length > 0
           || findSafetyProblems(card, profile?.foodFacts).length > 0);
         if (oldCardWrong) {
           await DailyInsight.deleteOne({ _id: card._id }).catch(() => {});

@@ -232,6 +232,33 @@ const healthProfileSchema = new mongoose.Schema({
         computedAt: Date,
     },
 
+    // Out-of-range markers from the user's OWN reports (3 Dec), rebuilt from
+    // all own reports by services/labFindings.js on every upload / delete /
+    // owner change. One row per marker: its newest value by REPORT date (a
+    // thyroid result stays when a later CBC has no TSH), last 3 values in the
+    // same unit, trend. A marker back in range is dropped. Derived: written
+    // only by ProfileWriteService.setLabFindings, never by a client; it never
+    // changes conditions / goals / medicines (those need the user's OK).
+    labFindings: {
+        items: {
+            type: [new mongoose.Schema({
+                key: { type: String, required: true },        // canonical marker name
+                name: String,                                 // as printed on the report
+                value: Number,
+                unit: String,
+                status: { type: String, enum: ['high', 'low', 'abnormal'] },
+                normalRange: String,
+                reportId: { type: mongoose.Schema.Types.ObjectId, ref: 'HealthReport' },
+                reportDate: Date,
+                history: [new mongoose.Schema({ value: Number, reportDate: Date }, { _id: false })], // oldest -> newest, max 3
+                trend: { type: String, enum: ['new', 'improving', 'worsening', 'same'] },
+            }, { _id: false })],
+            default: undefined,
+        },
+        latestReportDate: Date,
+        computedAt: Date,
+    },
+
     coachPreferences: {
         language: String,
         answerLength: { type: String, enum: ['short', 'normal', 'detailed'] },
@@ -248,6 +275,6 @@ healthProfileSchema.statics.SOURCES = SOURCES;
 healthProfileSchema.statics.LIST_SECTIONS = ['conditions', 'medications', 'allergies', 'surgeries', 'familyHistory', 'disabilities', 'intolerances', 'mentalHealth'];
 healthProfileSchema.statics.SCALAR_SECTIONS = ['basic', 'body', 'lifestyle', 'diet', 'fitness', 'goals', 'diabetes', 'coachPreferences'];
 // Written only by ProfileWriteService from the other sections; never by a client.
-healthProfileSchema.statics.DERIVED_SECTIONS = ['targets'];
+healthProfileSchema.statics.DERIVED_SECTIONS = ['targets', 'labFindings'];
 
 module.exports = mongoose.models.HealthProfile || mongoose.model('HealthProfile', healthProfileSchema);

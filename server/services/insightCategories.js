@@ -277,7 +277,7 @@ function buildOverall(data) {
     meals: mealsBand(data.meals?.length),
     calories: enoughMeals ? intakeBand(data.calories, data.calorieGoal) : 'not_enough_meals_logged',
     protein: enoughMeals ? intakeBand(data.protein, data.proteinGoal) : 'not_enough_meals_logged',
-    water: progressBand(data.waterGlasses, data.waterGoalMl),
+    water: data.fluidRestricted ? 'doctor_limit' : progressBand(data.waterGlasses, data.waterGoalMl),
     recovery: data.recovery ? scoreBand(data.recovery.recoveryScore) : 'not_logged',
     alcohol: alcoholBand(data.alcoholUnits),
   };
@@ -337,7 +337,7 @@ const builders = {
       caloriesVsGoal: enoughMealsLogged(data) ? intakeBand(data.calories, data.calorieGoal) : 'not_enough_meals_logged',
       proteinVsGoal: enoughMealsLogged(data) ? intakeBand(data.protein, data.proteinGoal) : 'not_enough_meals_logged',
       foodQuality: foodQualityBand(data.healthyFoodsCount, data.junkFoodsCount),
-      waterVsGoal: progressBand(data.waterGlasses, data.waterGoalMl),
+      waterVsGoal: data.fluidRestricted ? 'doctor_limit' : progressBand(data.waterGlasses, data.waterGoalMl),
     };
     // Only a finished day can be judged as a whole.
     const reward = c.dayStatus === 'full_day' && ON_TRACK_INTAKE.has(c.caloriesVsGoal)

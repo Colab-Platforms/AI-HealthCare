@@ -11,6 +11,16 @@ const healthReportSchema = new mongoose.Schema({
   patientName: { type: String, description: 'Patient name extracted from report for validation' },
   patientAge: { type: Number, description: 'Patient age extracted from report' },
   patientGender: { type: String, description: 'Patient gender extracted from report' },
+  // Whose report (3 Dec). Missing on old reports = treated as the user's own.
+  // Only 'self' changes the user's score, comparison, supplements, diet plan.
+  owner: {
+    verdict: { type: String, enum: ['self', 'needs_confirmation', 'family', 'other'] },
+    reasons: [String],
+    relation: { type: String, enum: ['father', 'mother', 'spouse', 'child', 'sibling', 'grandparent', 'other_family'] },
+    memberName: { type: String, maxlength: 80 },
+    decidedBy: { type: String, enum: ['auto', 'user'] },
+    decidedAt: Date
+  },
   originalFile: { filename: String, path: String, mimetype: String, cloudinaryUrl: String },
   extractedText: String,
   reportDate: { type: Date, description: 'Date mentioned in the report (Reported On)' },

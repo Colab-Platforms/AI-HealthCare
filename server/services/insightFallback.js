@@ -91,7 +91,26 @@ function action(c, type) {
     return 'Keep the same steady routine for the rest of the day.';
 }
 
-function fallbackInsight(insightType, c) {
+// daytimeSleeper (night / rotating shift): "last night" / "tonight" become
+// "your last sleep" / "before your next sleep" (2 Dec).
+const SHIFT_WORDS = [
+    [/Keep the same bedtime tonight to repeat it\./, 'Keep the same sleep time after your next shift to repeat it.'],
+    [/Try getting to bed a little earlier tonight\./, 'Try to start your next sleep a little sooner after your shift.'],
+    [/\blast night\b/g, 'in your last sleep'],
+    [/\btonight\b/g, 'before your next sleep'],
+    [/^A restful night$/, 'A restful sleep'],
+];
+function forShift(card) {
+    const fix = (t) => SHIFT_WORDS.reduce((x, [re, to]) => x.replace(re, to), t);
+    return { title: fix(card.title), description: fix(card.description), summary: fix(card.summary) };
+}
+
+function fallbackInsight(insightType, c, { daytimeSleeper = false } = {}) {
+    const card = plainInsight(insightType, c);
+    return card && daytimeSleeper ? forShift(card) : card;
+}
+
+function plainInsight(insightType, c) {
     if (!c) return null;
     let title;
     let first;

@@ -16,6 +16,7 @@
 // stored goal).
 
 const mongoose = require('mongoose');
+const { exerciseTargets } = require('./exerciseTargets');
 const { goalsInProfile } = require('./goalProjection');
 const { ageFrom } = require('./profileFacts');
 
@@ -104,20 +105,41 @@ function goalDocFromProfile(hp, stored = null) {
 }
 
 // The weekly fitness goal the exercise screen reads (FitnessGoal shape), from
-// HealthProfile.goals, with the same rule as goalProjection.projectFitnessGoal:
-// null until the profile has a weekly fitness goal; a target never set shows
-// FitnessGoal's own default (150 min, 2000 kcal, 10 km).
+// HealthProfile. Minutes come from exerciseTargets (2 Dec), the same number
+// adherence, score, analytics and the coach use: the user's own
+// weeklyActiveMinutes, else the age + goal recommendation (no more fixed 150).
+// Calories / distance have no formula: the user's value or FitnessGoal's
+// default (2000 kcal, 10 km). null only when there is nothing to go on (no
+// weekly goal set and no age to recommend from).
 function fitnessGoalFromProfile(hp) {
     const g = hp?.goals || {};
     const isSet = (v) => v !== undefined && v !== null;
-    if (![g.weeklyActiveMinutes, g.weeklyWorkoutCalories, g.weeklyDistanceKm].some(isSet)) return null;
+    const ex = exerciseTargets(hp);
+    const anySet = [g.weeklyActiveMinutes, g.weeklyWorkoutCalories, g.weeklyDistanceKm].some(isSet);
+    if (!anySet && !ex) return null;
     return {
-        weeklyMinutesTarget: g.weeklyActiveMinutes ?? 150,
+        weeklyMinutesTarget: g.weeklyActiveMinutes ?? ex?.activeMinutesPerWeek ?? 150,
+        cardioMinutesPerWeek: ex?.cardioMinutesPerWeek ?? null,
+        strengthMinutesPerWeek: ex?.strengthMinutesPerWeek ?? null,
+        minutesSource: ex?.source ?? (isSet(g.weeklyActiveMinutes) ? 'user_goal' : 'default'),
         weeklyCaloriesTarget: g.weeklyWorkoutCalories ?? 2000,
         weeklyDistanceKmTarget: g.weeklyDistanceKm ?? 10,
+        isDefault: !anySet,
         isActive: true,
         source: 'health_profile',
     };
+}
+
+// Daily water goal for a user (see waterTargets). null when the user has no
+// HealthProfile yet (callers then keep the User view's goal). Never throws.
+async function loadWaterTargets(userId, opts = {}) {
+    const hp = await loadGoalProfile(userId).catch(() => null);
+    return hp ? require('./waterTargets').waterTargets(hp, opts) : null;
+}
+
+// Weekly exercise targets for a user (see exerciseTargets). null without an age.
+async function loadExerciseTargets(userId) {
+    return exerciseTargets(await loadGoalProfile(userId).catch(() => null));
 }
 
 // One call for the exercise screens: with the switch on, the profile's weekly
@@ -145,4 +167,4 @@ async function loadActiveGoal(userId, { select = null, HealthGoal = require('../
     return q.lean();
 }
 
-module.exports = { goalsInProfile, loadGoalProfile, goalFromProfile, withGoalSettings, goalDocFromProfile, fitnessGoalFromProfile, loadFitnessGoal, loadActiveGoal };
+module.exports = { goalsInProfile, loadGoalProfile, goalFromProfile, withGoalSettings, goalDocFromProfile, fitnessGoalFromProfile, loadFitnessGoal, loadActiveGoal, loadExerciseTargets, loadWaterTargets };

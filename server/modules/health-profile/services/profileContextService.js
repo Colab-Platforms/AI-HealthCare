@@ -5,6 +5,7 @@ const { fromLegacyUser } = require('./profileMapper');
 const { computeCompleteness } = require('./completeness');
 const { buildSafetyConstraints, foodRulesText, exerciseRulesText } = require('./safetyConstraints');
 const { ageFrom } = require('./profileFacts');
+const { labFacts, labSummaryLines } = require('./activityGuard/labRules');
 
 // The read side of the health profile.
 //
@@ -18,7 +19,7 @@ const { ageFrom } = require('./profileFacts');
 // the rare read-before-invalidate race, not the main freshness mechanism.
 
 const CONTEXT_TTL_SECONDS = 15 * 60;
-const contextKey = (userId) => `profile:ctx:${userId}:v3`; // v3 (26 Nov): diabetes / diet / fitness details + safety rules
+const contextKey = (userId) => `profile:ctx:${userId}:v4`; // v4 (3 Dec): lab results from own reports
 
 const { SCALAR_SECTIONS, LIST_SECTIONS } = HealthProfile;
 // targets: calculated by ProfileWriteService (goalTargets), read-only for clients.
@@ -151,6 +152,12 @@ function buildContext(doc, now = new Date()) {
         const g = ctx.goals;
         const parts = [...(g.primary || []), g.other, g.targetWeightKg && `target weight ${g.targetWeightKg} kg`, g.timeline && `timeline ${g.timeline}`].filter(Boolean);
         if (parts.length) lines.push(`Goals: ${parts.join(', ')}`);
+    }
+    // Out-of-range markers of the user's own reports (HealthProfile.labFindings, 3 Dec).
+    const labLines = labSummaryLines(labFacts(doc, now));
+    ctx.labs = labLines;
+    if (labLines.length) {
+        lines.push(`Lab results from the user's own reports (out of range only; never suggest the opposite of these, never diagnose, say "ask your doctor" for anything medical):\n${labLines.map((l) => `- ${l}`).join('\n')}`);
     }
     ctx.summary = lines.join('\n');
     // The same safety rules the meal plan uses (services/safetyConstraints).

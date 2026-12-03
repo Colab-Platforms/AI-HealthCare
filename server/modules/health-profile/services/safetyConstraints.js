@@ -97,7 +97,14 @@ function buildSafetyConstraints(hp, { age } = {}) {
     const meds = ((p.medications && p.medications.items) || []).filter((m) => m.active !== false).map((m) => m.name).filter(Boolean);
     const medRules = MEDICATION_RULES.filter((r) => meds.some((m) => r.re.test(m))).map((r) => r.rule);
     const d = p.diet || {};
-    const injuries = ((p.fitness && p.fitness.limitations) || []).filter((x) => x && x !== 'none');
+    // A recent surgery (last 2 years, or year not given) loads like an injury:
+    // "Knee surgery (knee, 2025)" then hits the same body-part rules (2 Dec).
+    const thisYear = new Date().getUTCFullYear();
+    const recentSurgeries = ((p.surgeries && p.surgeries.items) || [])
+        .filter((s) => s && s.name && (!s.year || s.year >= thisYear - 2))
+        .map((s) => `${s.name} surgery${[s.bodyPart, s.year].filter(Boolean).length ? ` (${[s.bodyPart, s.year].filter(Boolean).join(', ')})` : ''}`
+            .replace(/surgery surgery/i, 'surgery'));
+    const injuries = uniq([...((p.fitness && p.fitness.limitations) || []).filter((x) => x && x !== 'none'), ...recentSurgeries]);
     const disabilities = ((p.disabilities && p.disabilities.items) || []).map((x) => [x.name, x.aid && `uses ${x.aid}`].filter(Boolean).join(', '));
     const ageNow = Number(age ?? (p.basic && p.basic.age)) || null;
 

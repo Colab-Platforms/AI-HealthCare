@@ -212,7 +212,8 @@ STRUCTURE:
   "reportDate": "YYYY-MM-DD",
   "documentCategory": "lab_report",
   "documentType": "Blood Test",
-  "healthScore": 75,
+  "patientAge": 30,
+  "patientGender": "Male",
   "summary": "Short 3-5 bullet points (•).",
   "doctorSummary": "A detailed 200-300 word professional doctor's note written in a warm, empathetic but medically authoritative tone — as if a senior physician is sitting across from the patient and explaining their results face-to-face. Use paragraph breaks for readability. Use **Markdown bolding** for any specific bio-markers or critical values mentioned. The doctor should: (1) Start by acknowledging the patient by name (if known) and greeting warmly, (2) Highlight what looks GOOD first to reassure the patient, (3) Then gently explain areas of concern with clear context — avoid scary medical jargon, use simple analogies where helpful (e.g. 'Your HDL is like a vacuum cleaner for your heart'), (4) Explain WHY certain values matter in plain language, (5) Give 2-3 specific, actionable lifestyle recommendations, (6) End with encouragement. Write in second person ('your', 'you'). Do NOT use bullet points — write flowing, conversational paragraphs. Make the patient feel understood, supported, and professionaly cared for.",
   "doctorAdvice": ["Specific advice 1 with reason", "Specific advice 2 with reason", "Specific advice 3 with reason"],
@@ -377,7 +378,8 @@ STEP 2 — EXTRACTION (only if the document IS medical). Return ONLY this JSON, 
   "reportDate": "YYYY-MM-DD",
   "documentCategory": "lab_report",
   "documentType": "Blood Test",
-  "healthScore": 75,
+  "patientAge": 30,
+  "patientGender": "Male",
   "metrics": {
     "MetricName": {
       "value": 14.2,
@@ -389,7 +391,7 @@ STEP 2 — EXTRACTION (only if the document IS medical). Return ONLY this JSON, 
 }
 IMPORTANT: "normalRange" is the NORMAL / reference range for that marker. If the report prints category thresholds (normal / pre-diabetic / diabetic, desirable / borderline / high, etc.), include them all in one string, e.g. "Below 140 mg/dL (Normal); 140–199 mg/dL (Pre-diabetic); ≥200 mg/dL (Diabetes)". Never give only a disease cut-off as the range.
 CRITICAL: Extraction is your priority. Scan the entire report and populate the "metrics" object with ALL found markers. Give ONLY value, unit, status and normalRange for each — no descriptions.
-IMPORTANT: "healthScore" is an integer from 0 to 100 summarising the overall health picture shown by this document.
+IMPORTANT: "patientAge" (years, number) and "patientGender" ("Male" / "Female") exactly as printed on the report; null when not printed. Never guess.
 IMPORTANT: "documentCategory" MUST be exactly one of: "lab_report", "prescription", "scan", "doctor_notes", "vaccination", "insurance", "other". Detect from content: lab values/blood tests = "lab_report", medicines/drugs prescribed = "prescription", X-Ray/MRI/CT/Ultrasound/imaging = "scan", doctor consultation notes/discharge summary = "doctor_notes", vaccine records = "vaccination", insurance/ID documents = "insurance".
 IMPORTANT: "documentType" is a short human-readable label like "Blood Test", "Prescription", "X-Ray", "MRI", "Ultrasound", "CBC Report", "Lipid Profile", "Thyroid Panel", "Discharge Summary", "Vaccination Record" etc. Detect from actual report content.`;
 
@@ -523,14 +525,14 @@ async function runCoreExtraction(content, user, context) {
   if (metrics !== undefined && (typeof metrics !== 'object' || metrics === null || Array.isArray(metrics))) {
     throw pipelineError('core: "metrics" is not an object');
   }
-  const score = Math.round(Number(parsed.healthScore));
 
   return {
     patientName: parsed.patientName,
     reportDate: parsed.reportDate,
     documentCategory: parsed.documentCategory,
     documentType: parsed.documentType,
-    healthScore: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0,
+    patientAge: parsed.patientAge ?? null,
+    patientGender: parsed.patientGender ?? null,
     metrics: metrics || {},
     truncated: stopReason === 'max_tokens',
   };
@@ -634,7 +636,8 @@ async function analyzeHealthReportFast(reportText, user = {}, fileData = null, r
     reportDate: core.reportDate,
     documentCategory: core.documentCategory,
     documentType: core.documentType,
-    healthScore: core.healthScore,
+    patientAge: core.patientAge,
+    patientGender: core.patientGender,
     summary: n.summary,
     doctorSummary: n.doctorSummary,
     doctorAdvice: n.doctorAdvice,
@@ -698,7 +701,6 @@ const buildReportContext = (report) => {
     `Report ID: [[report:${report._id}]]`,
     `Type: ${report.reportType || 'Lab Report'}`,
     `Date: ${report.reportDate ? new Date(report.reportDate).toDateString() : 'Unknown'}`,
-    `Health Score: ${report.aiAnalysis?.healthScore ?? 'N/A'}/100`,
   ].join(' | ');
 
   return { metricLines, reportMeta, metricCount: Object.keys(metrics).length };

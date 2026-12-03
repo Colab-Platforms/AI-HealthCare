@@ -23,7 +23,7 @@ const aiService = require('../services/aiService');
 
 const METRIC_FIELDS = ['value', 'unit', 'status', 'normalRange', 'whatIsThis', 'whatItDoes', 'lowHighImpact', 'topFoods', 'symptoms'];
 const TOP_LEVEL_KEYS = [
-  'patientName', 'reportDate', 'documentCategory', 'documentType', 'healthScore',
+  'patientName', 'reportDate', 'documentCategory', 'documentType', 'patientAge', 'patientGender',
   'summary', 'doctorSummary', 'doctorAdvice', 'summaryPoints', 'keyFindings',
   'metrics', 'deficiencies', 'recommendations', 'doctorConsultation',
 ];
@@ -181,7 +181,7 @@ const anthropicReply = (obj, streamed = false) => {
 };
 
 const CORE_JSON = {
-  patientName: 'Asha', reportDate: '2026-01-05', documentCategory: 'lab_report', documentType: 'Blood Test', healthScore: 71,
+  patientName: 'Asha', reportDate: '2026-01-05', documentCategory: 'lab_report', documentType: 'Blood Test', patientAge: 34, patientGender: 'Female',
   metrics: { Hemoglobin: { value: 12.1, unit: 'g/dL', status: 'low', normalRange: '13-17' } },
 };
 const NARRATIVE_PARTS = {
@@ -236,7 +236,8 @@ test('pipeline: flag on -> same shape as legacy, all 9 metric fields filled, no 
   assert.deepEqual(Object.keys(out.metrics.Hemoglobin), METRIC_FIELDS);
   assert.equal(out.metrics.Hemoglobin.value, 12.1);
   assert.equal(out.metrics.Hemoglobin.whatItDoes, 'Hemoglobin does things in the body.');
-  assert.equal(out.healthScore, 71);
+  assert.equal(out.healthScore, undefined); // reports produce no score (3 Dec)
+  assert.deepEqual([out.patientAge, out.patientGender], [34, 'Female']);
   assert.equal(out.doctorSummary, 'Hello Asha.');
   assert.deepEqual(out.doctorAdvice, ['a']);
   assert.equal(out.deficiencies[0].name, 'Iron');

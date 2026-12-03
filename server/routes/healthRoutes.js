@@ -30,8 +30,9 @@ const {
   editAlcoholSession,
   getAlcoholAnalytics,
   getHealthTrends,
-  getReportFileUrl
-} = require('../controllers/healthController');
+  getReportFileUrl,
+  setReportOwner
+} =require('../controllers/healthController');
 const { protect } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const { aiLimiter, heavyReadLimiter, apiLimiter } = require('../middleware/rateLimit');
@@ -56,6 +57,7 @@ router.get('/reports/:id/file-url', protect, apiLimiter, getReportFileUrl);
 router.get('/reports/:id', protect, apiLimiter, getReportById);
 router.post('/reports/:id/reanalyze', protect, requireHealthConsent, aiLimiter, reanalyzeReport);
 router.delete('/reports/:id', protect, deleteReport);
+router.patch('/reports/:id/owner', protect, apiLimiter, setReportOwner); // "Is this your report?" answer
 router.get('/reports/:id/compare', protect, compareWithPrevious);
 router.post('/reports/:id/chat', protect, requireHealthConsent, aiLimiter, chatAboutReport);
 router.post('/ai-chat', protect, requireHealthConsent, aiLimiter, aiChat);
