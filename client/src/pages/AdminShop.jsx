@@ -122,7 +122,13 @@ function OverviewTab({ goTab }) {
             <Stat label="Orders placed" value={o.orders.placed} hint={`${o.orders.prepaid} prepaid · ${o.orders.cod} COD · ${o.orders.cancelled} cancelled`} />
             <Stat label="Gross revenue" value={inr(o.revenue.gross)} hint={`Refunded ${inr(o.revenue.refunded)}`} />
             <Stat label="Net revenue" value={inr(o.revenue.net)} hint={`Avg order ${inr(o.revenue.averageOrder)}`} />
-            <Stat label="Checkouts" value={o.checkouts.started} hint={`${o.checkouts.abandoned} abandoned / failed`} />
+            <Stat
+              label="Checkouts"
+              value={o.checkouts.started}
+              hint={`${o.checkouts.abandoned} abandoned / failed${
+                o.checkouts.started > 0 ? ` · ${Math.round((o.orders.placed / o.checkouts.started) * 100)}% conversion (orders ÷ checkouts)` : ""
+              }`}
+            />
           </div>
 
           <div className="grid lg:grid-cols-3 gap-5">

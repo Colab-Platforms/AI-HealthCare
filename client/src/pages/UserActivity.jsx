@@ -31,6 +31,10 @@ import {
   Label,
 } from "recharts";
 
+// Peak hours (server sends hours in India time). Busiest hour = most different people, falling back to actions.
+const peakOf = (hs) => (hs?.length ? hs.reduce((m, h) => ((h.users ?? h.count) > (m.users ?? m.count) ? h : m), hs[0]) : null);
+const sendTimeFor = (h) => (h == null ? "--" : `${String((h + 23) % 24).padStart(2, "0")}:30`);
+
 export default function UserActivity() {
   const { isSuperAdmin } = useAuth();
   const [logs, setLogs] = useState([]);
@@ -523,7 +527,7 @@ export default function UserActivity() {
           <div className="flex items-center justify-between mb-10">
             <div>
               <h3 className="text-2xl font-black text-slate-800 tracking-tight">Peak Visit Hours</h3>
-              <p className="text-slate-400 text-xs font-bold uppercase tracking-wider mt-1">When Users Typically Visit</p>
+              <p className="text-slate-400 text-xs font-bold uppercase tracking-wider mt-1">Busiest hours of the day · India time (IST)</p>
             </div>
             <div className="flex items-center gap-4">
               {stats?.hourlyStats && stats.hourlyStats.length > 0 && (
@@ -531,17 +535,17 @@ export default function UserActivity() {
                   <div className="text-right">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Peak Hour</p>
                     <p className="text-2xl font-black text-indigo-600 tabular-nums">
-                      {stats.hourlyStats.reduce((max, h) => h.count > max.count ? h : max, stats.hourlyStats[0])?.hour || '--'}
+                      {peakOf(stats.hourlyStats)?.hour || '--'}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Peak Visits</p>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">People at peak</p>
                     <p className="text-2xl font-black text-emerald-600 tabular-nums">
-                      {Math.max(...(stats.hourlyStats?.map(h => h.count) || [0]))}
+                      {peakOf(stats.hourlyStats)?.users ?? peakOf(stats.hourlyStats)?.count ?? 0}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Avg/Hour</p>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Avg actions/hour</p>
                     <p className="text-2xl font-black text-blue-600 tabular-nums">
                       {Math.round((stats.hourlyStats?.reduce((sum, h) => sum + h.count, 0) || 0) / 24)}
                     </p>
@@ -579,7 +583,7 @@ export default function UserActivity() {
                   <Tooltip
                     cursor={{ fill: '#f8fafc', radius: 10 }}
                     contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 20px 40px -10px rgba(0,0,0,0.1)', padding: '12px' }}
-                    formatter={(value) => [`${value} visits`, 'Count']}
+                    formatter={(value, _n, p) => [`${value} actions · ${p?.payload?.users ?? 0} people`, 'IST']}
                   />
                   <Bar 
                     dataKey="count" 
@@ -630,22 +634,26 @@ export default function UserActivity() {
                 className="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100/50 hover:bg-indigo-50 transition-colors"
               >
                 <p className="text-[9px] font-black text-indigo-400 uppercase tracking-widest mb-2">Peak Activity</p>
-                <p className="text-sm text-slate-600">Most users visit during <span className="font-black text-indigo-600">{stats?.hourlyStats && stats.hourlyStats.length > 0 ? stats.hourlyStats.reduce((max, h) => h.count > max.count ? h : max, stats.hourlyStats[0])?.hour : '--'}</span></p>
+                <p className="text-sm text-slate-600">Most people use the app at <span className="font-black text-indigo-600">{peakOf(stats?.hourlyStats)?.hour || '--'}</span> IST</p>
               </div>
               <div 
                 className="p-4 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 hover:bg-emerald-50 transition-colors"
               >
                 <p className="text-[9px] font-black text-emerald-400 uppercase tracking-widest mb-2">Daily Pattern</p>
-                <p className="text-sm text-slate-600">Average <span className="font-black text-emerald-600">{Math.round((stats?.hourlyStats?.reduce((sum, h) => sum + h.count, 0) || 0) / 24)}</span> visits per hour</p>
+                <p className="text-sm text-slate-600">Average <span className="font-black text-emerald-600">{Math.round((stats?.hourlyStats?.reduce((sum, h) => sum + h.count, 0) || 0) / 24)}</span> app actions per hour</p>
               </div>
               <div 
                 className="p-4 bg-blue-50/50 rounded-2xl border border-blue-100/50 hover:bg-blue-50 transition-colors"
               >
-                <p className="text-[9px] font-black text-blue-400 uppercase tracking-widest mb-2">Total Hourly</p>
-                <p className="text-sm text-slate-600">Total <span className="font-black text-blue-600">{stats?.hourlyStats?.reduce((sum, h) => sum + h.count, 0) || 0}</span> visits tracked</p>
+                <p className="text-[9px] font-black text-blue-400 uppercase tracking-widest mb-2">Best time to send</p>
+                <p className="text-sm text-slate-600">Send messages around <span className="font-black text-blue-600">{sendTimeFor(peakOf(stats?.hourlyStats)?.hourNum)}</span> IST, just before the busy hour</p>
               </div>
             </div>
           </div>
+          <p className="mt-4 text-xs text-slate-500">
+            <b>How it works:</b> every app action is put into its hour of the day (India time). Bar height = number of actions; hover to see how many
+            different people that was. The busiest hour is the one with the most people, so one very busy user can't move it on their own.
+          </p>
         </div>
 
         {/* Platform Growth & User Metrics */}

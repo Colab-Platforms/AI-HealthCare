@@ -39,6 +39,7 @@ export default function AdminFoodCache() {
     adminV1Service.createRequest({ module: "food_database", action, newValue, recordId, reason });
   const [foods, setFoods] = useState([]);
   const [total, setTotal] = useState(0);
+  const [completeness, setCompleteness] = useState(null);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -83,6 +84,7 @@ export default function AdminFoodCache() {
       setFoods(data.foods || []);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
+      if (data.completeness) setCompleteness(data.completeness);
     } catch (err) {
       toast.error("Failed to load food database");
     } finally {
@@ -285,6 +287,16 @@ export default function AdminFoodCache() {
           <p className="text-slate-500 text-sm">
             {total} verified food models in database
           </p>
+          {completeness && (
+            <p
+              className="text-xs text-slate-500 mt-1"
+              title="Completeness = foods with micronutrients filled in ÷ all foods × 100. Foods missing these give users thinner advice."
+            >
+              Data completeness:{" "}
+              <b className={completeness.pct >= 80 ? "text-emerald-600" : "text-amber-600"}>{completeness.pct}%</b>{" "}
+              ({completeness.withMicronutrients.toLocaleString()} of {completeness.allFoods.toLocaleString()} foods have vitamins &amp; minerals filled in)
+            </p>
+          )}
         </div>
         <div className="flex gap-3">
           <button

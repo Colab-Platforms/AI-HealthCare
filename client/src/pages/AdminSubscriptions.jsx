@@ -172,7 +172,12 @@ export default function AdminSubscriptions() {
           </div>
           <div>
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Paid Subscribers</p>
-            <p className="text-xl font-bold text-slate-800">{subTotal}</p>
+            <p className="text-xl font-bold text-slate-800">{revenue?.paidUsers ?? subTotal}</p>
+            {revenue?.totalUsers > 0 && (
+              <p className="text-[11px] text-slate-500" title="Paid share = Take+ users ÷ all users × 100">
+                <b className="text-blue-600">{revenue.paidSharePct}%</b> of {revenue.totalUsers.toLocaleString("en-IN")} users are paid
+              </p>
+            )}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 flex items-center gap-4">

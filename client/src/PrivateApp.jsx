@@ -27,6 +27,7 @@ const TakeAdminBehaviour = lazy(() => import("./pages/takeadmin/TakeAdminBehavio
 const TakeAdminFeatures = lazy(() => import("./pages/takeadmin/TakeAdminFeatures"));
 const TakeAdminMarketing = lazy(() => import("./pages/takeadmin/TakeAdminMarketing"));
 const MyRequests = lazy(() => import("./pages/adminshared/MyRequests"));
+const SuperAdminApprovals = lazy(() => import("./pages/superadmin/SuperAdminApprovals"));
 const MyActivity = lazy(() => import("./pages/adminshared/MyActivity"));
 const DashboardEnhanced = lazy(() => import("./pages/DashboardEnhanced"));
 const UploadReport = lazy(() => import("./pages/UploadReport"));
@@ -682,6 +683,36 @@ export default function PrivateApp() {
                     <SuperAdminLayout>
                       <MyActivity title="Audit Logs" subtitle="Every edit by Admin, Tech Admin and Super Admin, permanent and append-only" showRole />
                     </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/super-admin/approvals"
+                element={
+                  <RoleRoute roles={["superadmin"]}>
+                    <SuperAdminLayout>
+                      <SuperAdminApprovals />
+                    </SuperAdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/admin/requests"
+                element={
+                  <RoleRoute roles={["admin"]}>
+                    <AdminLayout>
+                      <MyRequests />
+                    </AdminLayout>
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/tech-admin/requests"
+                element={
+                  <RoleRoute roles={["takeadmin"]}>
+                    <TakeAdminLayout>
+                      <MyRequests />
+                    </TakeAdminLayout>
                   </RoleRoute>
                 }
               />

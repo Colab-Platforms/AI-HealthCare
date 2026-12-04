@@ -113,7 +113,15 @@ exports.getRevenueSummary = async (req, res) => {
 
         const totalRevenue = summary.reduce((sum, s) => sum + s.totalRevenue, 0);
 
-        res.json({ success: true, totalRevenue, byPlan: summary });
+        // Paid share % = paid (Take+) users ÷ all app users × 100. Staff accounts are not counted.
+        const customers = { role: { $nin: ['admin', 'takeadmin', 'superadmin'] } };
+        const [paidUsers, totalUsers] = await Promise.all([
+            User.countDocuments({ ...customers, 'subscription.plan': { $nin: ['free', 'free_trial'] }, 'subscription.grantSource': null }),
+            User.countDocuments(customers),
+        ]);
+        const paidSharePct = totalUsers > 0 ? Math.round((paidUsers / totalUsers) * 1000) / 10 : 0;
+
+        res.json({ success: true, totalRevenue, byPlan: summary, paidUsers, totalUsers, paidSharePct });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

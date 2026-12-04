@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertTriangle, EyeOff, RefreshCcw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, EyeOff, RefreshCcw, ShieldCheck, HelpCircle, ChevronDown } from "lucide-react";
 import { CalendarDays } from "lucide-react";
 import { Skeleton } from "./AdminUI";
 import { container, riseIn, inView } from "./adminTheme";
@@ -101,5 +101,39 @@ export function HiddenValue({ minGroup = 10 }) {
     <span className="inline-flex items-center gap-1.5 text-tk-muted text-sm font-semibold" title={`Fewer than ${minGroup} users`}>
       <EyeOff className="w-4 h-4" /> Hidden
     </span>
+  );
+}
+
+/**
+ * Plain-language help box: "What do these numbers mean?"
+ * items: [{ name, means, formula, example, good }]. Closed by default so it never gets in the way.
+ */
+export function NumberGuide({ title = "What do these numbers mean?", items = [], note, defaultOpen = false }) {
+  return (
+    <details open={defaultOpen} className="group bg-tk-card rounded-2xl border border-tk-line overflow-hidden">
+      <summary className="flex items-center justify-between gap-3 px-5 py-4 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2.5 font-bold text-tk-ink">
+          <HelpCircle className="w-5 h-5 text-tk-blue" />
+          {title}
+        </span>
+        <ChevronDown className="w-4 h-4 text-tk-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="px-5 pb-5 grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {items.map((it) => (
+          <div key={it.name} className="rounded-xl bg-tk-soft/60 border border-tk-line p-4">
+            <p className="font-bold text-tk-ink">{it.name}</p>
+            {it.means && <p className="text-sm text-tk-body mt-1">{it.means}</p>}
+            {it.formula && (
+              <p className="mt-2 text-[13px] font-semibold text-tk-ink bg-tk-card border border-tk-line rounded-lg px-3 py-2">
+                {it.formula}
+              </p>
+            )}
+            {it.example && <p className="text-xs text-tk-muted mt-2"><b className="text-tk-body">Example:</b> {it.example}</p>}
+            {it.good && <p className="text-xs text-tk-teal mt-1 font-semibold">Good sign: {it.good}</p>}
+          </div>
+        ))}
+        {note && <p className="lg:col-span-2 text-xs text-tk-muted">{note}</p>}
+      </div>
+    </details>
   );
 }
