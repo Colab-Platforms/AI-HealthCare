@@ -259,6 +259,34 @@ const healthProfileSchema = new mongoose.Schema({
         computedAt: Date,
     },
 
+    // What the user's own home readings say (services/vitalFindings.js, 4 Dec):
+    // 14-day averages with 3+ readings for BP and fasting sugar, newest HbA1c.
+    // Derived: written only by ProfileWriteService.setVitalFindings; never adds a condition.
+    vitalFindings: {
+        bp: {
+            status: { type: String, enum: ['normal', 'elevated', 'high', 'very_high'] },
+            avgSystolic: Number,
+            avgDiastolic: Number,
+            readings: Number,
+            highReadings: Number,
+            lastAt: Date,
+        },
+        fastingSugar: {
+            status: { type: String, enum: ['low', 'normal', 'prediabetes', 'high'] },
+            avg: Number,
+            unit: String,
+            readings: Number,
+            lastAt: Date,
+        },
+        hba1c: {
+            status: { type: String, enum: ['normal', 'prediabetes', 'high'] },
+            value: Number,
+            recordedAt: Date,
+        },
+        windowDays: Number,
+        computedAt: Date,
+    },
+
     coachPreferences: {
         language: String,
         answerLength: { type: String, enum: ['short', 'normal', 'detailed'] },
@@ -275,6 +303,6 @@ healthProfileSchema.statics.SOURCES = SOURCES;
 healthProfileSchema.statics.LIST_SECTIONS = ['conditions', 'medications', 'allergies', 'surgeries', 'familyHistory', 'disabilities', 'intolerances', 'mentalHealth'];
 healthProfileSchema.statics.SCALAR_SECTIONS = ['basic', 'body', 'lifestyle', 'diet', 'fitness', 'goals', 'diabetes', 'coachPreferences'];
 // Written only by ProfileWriteService from the other sections; never by a client.
-healthProfileSchema.statics.DERIVED_SECTIONS = ['targets', 'labFindings'];
+healthProfileSchema.statics.DERIVED_SECTIONS = ['targets', 'labFindings', 'vitalFindings'];
 
 module.exports = mongoose.models.HealthProfile || mongoose.model('HealthProfile', healthProfileSchema);

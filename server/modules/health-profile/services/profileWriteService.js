@@ -579,7 +579,24 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
         });
     }
 
-    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy, recalculateTargets, setLabFindings };
+    // Home BP / sugar / HbA1c summary (services/vitalFindings.js builds it).
+    // Derived like labFindings; no write when nothing moved.
+    async function setVitalFindings(userId, findings, { source = 'manual', session } = {}) {
+        const { sameVitals } = require('./vitalFindings');
+        return write(userId, { source, session }, async (profile, ctx) => {
+            const next = { ...findings, computedAt: ctx.now };
+            if (sameVitals(profile.vitalFindings, next)) return { changes: [] };
+            const status = (f) => ['bp', 'fastingSugar', 'hba1c'].map((k) => (f?.[k] ? `${k}:${f[k].status}` : null)).filter(Boolean);
+            const old = profile.vitalFindings;
+            profile.vitalFindings = next;
+            return {
+                sections: ['vitalFindings'],
+                changes: [{ field: 'vitalFindings', action: 'recalculate', oldValue: status(old), newValue: status(next) }],
+            };
+        });
+    }
+
+    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy, recalculateTargets, setLabFindings, setVitalFindings };
 }
 
 // Sections whose change can move a goal number.
