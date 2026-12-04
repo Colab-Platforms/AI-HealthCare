@@ -100,12 +100,16 @@ async function rebuildVitalFindings(userId, {
 
 // Never throws: a findings error must not fail saving the reading.
 async function rebuildVitalFindingsSafe(userId, deps) {
+    let result = null;
     try {
-        return await rebuildVitalFindings(userId, deps);
+        result = await rebuildVitalFindings(userId, deps);
     } catch (err) {
         console.error(`[vitalFindings] rebuild failed for ${userId}:`, err.message);
         return null;
     }
+    // "Has a doctor told you ...?" opened / closed from the new findings (never throws).
+    if (!deps) await require('./vitalProfileQuestions').syncVitalQuestionsSafe(userId);
+    return result;
 }
 
 module.exports = { buildVitalFindings, sameVitals, rebuildVitalFindings, rebuildVitalFindingsSafe, bpStatus, WINDOW_DAYS, MIN_READINGS };

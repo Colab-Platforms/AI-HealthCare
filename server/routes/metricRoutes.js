@@ -40,6 +40,36 @@ router.get('/summary/latest', protect, async (req, res) => {
     }
 });
 
+// "Has a doctor told you that you have high BP / diabetes?" from home readings
+// (4 Dec). GET: open questions (closed first if no longer true). POST
+// { answer: 'yes' | 'no', option? }: only "yes" adds the condition to HealthProfile.
+// Before '/:type' so "profile-questions" is not read as a metric type.
+router.get('/profile-questions', protect, async (req, res) => {
+    try {
+        const questions = require('../modules/health-profile/services/vitalProfileQuestions');
+        await questions.syncVitalQuestionsSafe(req.user._id);
+        const open = await require('../models/VitalQuestion')
+            .find({ user: req.user._id, status: 'pending' })
+            .select('key options question basedOn createdAt').lean();
+        res.json({ success: true, questions: open });
+    } catch (error) {
+        console.error('Error fetching vital questions:', error.message);
+        res.status(500).json({ success: false, message: 'Could not load questions' });
+    }
+});
+
+router.post('/profile-questions/:key', protect, async (req, res) => {
+    try {
+        const r = await require('../modules/health-profile/services/vitalProfileQuestions')
+            .answerVitalQuestion(req.user._id, req.params.key, req.body || {});
+        if (r.status !== 200) return res.status(r.status).json({ success: false, code: r.code, message: r.message, ...(r.question ? { question: r.question } : {}) });
+        res.json({ success: true, question: r.question });
+    } catch (error) {
+        console.error('Error answering vital question:', error.message);
+        res.status(500).json({ success: false, message: 'Could not save your answer' });
+    }
+});
+
 // Log a new health metric
 router.post('/', protect, async (req, res) => {
     try {

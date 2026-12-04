@@ -1,0 +1,466 @@
+{
+  "at": "2026-12-04T09:12:06.052Z",
+  "seconds": 8,
+  "results": [
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "signup works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "profile: save basic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "profile: save body",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "profile: save diet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "profile: save lifestyle",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "profile: add peanut allergy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "HealthProfile has age 30, male, 175 cm, 82 kg, non-veg, peanut",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "old profile screen (/auth/profile) shows the same weight, height, allergy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "1 Signup + Health Profile",
+      "step": "targets calculated from the profile (calories set)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "2 Food log",
+      "step": "meal with peanut (as ingredient) -> allergy alert",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "2 Food log",
+      "step": "plain moong dal -> no alerts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "2 Food log",
+      "step": "chicken for a non-veg user -> no diet alert",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "2 Food log",
+      "step": "today's food summary goal = HealthProfile calories",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "3 Exercise",
+      "step": "healthy user, 30 min run -> no warnings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "3 Exercise",
+      "step": "walk logged",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "3 Exercise",
+      "step": "walk calories use the profile weight (about 3.5 MET x 82 kg x 0.5 h = 100-180 kcal)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "4 Water, sleep, daily goals",
+      "step": "daily goals saved",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "4 Water, sleep, daily goals",
+      "step": "goals stored in HealthProfile goals",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "4 Water, sleep, daily goals",
+      "step": "water logged 1500 ml",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "4 Water, sleep, daily goals",
+      "step": "sleep logged (6 h)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "4 Water, sleep, daily goals",
+      "step": "goals screen reads back 7.5 h sleep / 3000 ml / 9000 steps",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "4 Water, sleep, daily goals",
+      "step": "impossible water goal refused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "weight 80 via /api/metrics saved",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "profile weight follows (80)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "weight 79.5 via weight screen saved",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "profile weight follows (79.5)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "typo 795 kg refused, profile untouched",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "175 lbs saved as 79.38 kg in profile",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "5 Weight",
+      "step": "old profile screen shows the new weight",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "6 Supplements",
+      "step": "Vitamin D3 added, no warnings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "6 Supplements",
+      "step": "pre-workout for a healthy user -> no BP warning yet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "own report analysed, owner = self",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "no name sent to the report AI",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "no score on the report",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "labFindings: HbA1c, LDL, Vitamin D",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "report asks \"doctor told you diabetes? / cholesterol?\" (no condition added yet)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "user says \"no\" to diabetes -> nothing added",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "gulab jamun -> warning naming the HbA1c 7.1 report",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "samosa -> cholesterol warning (LDL 170)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "father's report: asked whose it is; his uric acid not in Amish's profile",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "mutton -> no uric acid warning from father's report",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "HbA1c \"65\" (misread 6.5) flagged, profile keeps 7.1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "user corrects to 6.5 -> profile HbA1c 6.5, trend improving",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "compare: HbA1c 7.1 -> 6.5 = better",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "7 Reports",
+      "step": "father's report not compared with Amish's",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "diet plan generation starts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "plan gets the peanut allergy from HealthProfile",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "plan gets lab results (sugar, cholesterol) as conditions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "plan gets Vitamin D low as a deficiency (from labFindings)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "father's uric acid not in the plan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "plan calories = HealthProfile calories",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "plan diet type non-veg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "fresh plan is not stale",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "8 Diet plan",
+      "step": "new allergy -> plan flagged HEALTH_CHANGED (shellfish added)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "BP typo 1500/95 refused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "one high BP reading -> no finding yet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "achaar after 1 reading -> no BP warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "3 high readings -> vitalFindings.bp high (avg 152/96)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "no condition added by itself",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "achaar -> BP warning with the readings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "heavy weightlifting -> BP caution",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "walking -> no BP warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "adding a pre-workout now -> BP warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "diet plan flagged NEW_VITAL_READING",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "app asks \"doctor told you high BP?\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "diabetes NOT asked again (user said \"no\" on the report)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "\"yes\" -> High blood pressure in the profile",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "second tap -> 409, condition added once",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "after \"yes\": one BP warning on lifting (condition rule), not two",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "old profile screen shows the new condition",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "HbA1c 72 (typo) refused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "9 Vitals (BP / sugar)",
+      "step": "sugar 7.1 mg/dL (wrong unit) refused",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "10 All screens agree",
+      "step": "GET /api/health-profile shows labFindings + vitalFindings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "10 All screens agree",
+      "step": "goal screen calories = HealthProfile calories",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "10 All screens agree",
+      "step": "dashboard loads",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "module": "10 All screens agree",
+      "step": "latest weight on vitals screen = profile weight",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "queued": [
+    "process-diet",
+    "process-diet"
+  ]
+}

@@ -42,12 +42,28 @@ test('3 high BP readings -> vitalFindings.bp high; typo refused; delete -> findi
         assert.deepEqual([hp.vitalFindings.bp.status, hp.vitalFindings.bp.avgSystolic, hp.vitalFindings.bp.avgDiastolic], ['high', 151, 95]);
         assert.equal((hp.conditions?.items || []).length, 0, 'never adds a condition by itself');
 
+        // "Has a doctor told you that you have high BP?" -> only "yes" adds it.
+        const list = await call(handler('get', '/profile-questions'), { user });
+        assert.deepEqual(list.body.questions.map((q) => [q.key, q.basedOn.avgSystolic, q.basedOn.highReadings]), [['hypertension', 151, 3]]);
+        const answer = handler('post', '/profile-questions/:key');
+        const areq = (body) => ({ params: { key: 'hypertension' }, body, user });
+        assert.equal((await call(answer, areq({ answer: 'maybe' }))).code, 400);
+        assert.equal((await call(answer, areq({ answer: 'yes', option: 'Diabetes' }))).code, 400);
+        const yes = await call(answer, areq({ answer: 'yes' }));
+        assert.equal(yes.code, 200);
+        assert.equal(yes.body.question.status, 'added');
+        assert.equal((await call(answer, areq({ answer: 'no' }))).code, 409);
+        hp = await HealthProfile.findOne({ user: userId }).lean();
+        assert.deepEqual(hp.conditions.items.map((c) => c.name), ['High blood pressure']);
+        assert.deepEqual((await call(handler('get', '/profile-questions'), { user })).body.questions, [], 'not asked again');
+
         const del = await call(handler('delete', '/:id'), { params: { id: ids[0] }, user });
         assert.equal(del.code, 200);
         hp = await HealthProfile.findOne({ user: userId }).lean();
         assert.equal(hp.vitalFindings?.bp?.status, undefined, 'two readings left: no finding');
     } finally {
         await HealthMetric.deleteMany({ userId });
+        await require('../models/VitalQuestion').deleteMany({ user: userId });
         await HealthProfile.deleteOne({ user: userId });
         await User.deleteOne({ _id: userId });
         await mongoose.connection.collection('profile_history').deleteMany({ user: userId }).catch(() => {});

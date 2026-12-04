@@ -974,7 +974,7 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
       goals: {
         steps: getStepGoal(userWithLogs).goalSteps,
         sleep: getSleepGoal(userWithLogs).goalHours,
-        water: await require('../modules/health-profile/services/goalReader').loadWaterTargets(req.user._id)
+        water: await require('../modules/health-profile/services/goalReader').loadWaterTargets(reqUser._id)
           .then((w) => (w ? w.goalMl : (userWithLogs?.profile?.lifestyle?.waterGoalMl || 2000))), // HealthProfile (waterTargets); null = doctor's fluid limit // ml — directly comparable to history[].water / nutritionData.waterIntake, no glass conversion needed
         weight: nutritionGoal?.targetWeight || 70, calories: calorieGoal, protein: nutritionGoal?.proteinGoal || 150, carbs: nutritionGoal?.carbsGoal || 200, fats: nutritionGoal?.fatGoal || 65
       },
