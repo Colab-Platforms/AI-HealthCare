@@ -86,8 +86,8 @@ class EmailService {
     return this.sendEmail({ to: email, subject: 'Password Reset Verification - Take Health', html });
   }
 
-  async sendVerificationCode(email, name, code) {
-    const html = this.getVerificationTemplate(name, code);
+  async sendVerificationCode(email, code) {
+    const html = this.getVerificationTemplate(code);
     return this.sendEmail({ to: email, subject: 'Email Verification - Take Health', html });
   }
 

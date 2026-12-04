@@ -453,7 +453,8 @@ exports.requestRegistrationOtp = async (req, res) => {
 
     // Send email
     const emailService = require('../services/emailService');
-    const sent = await emailService.sendVerificationCode(email, name || 'User', code);
+    // const sent = await emailService.sendVerificationCode(email, name || 'User', code);
+    const sent = await emailService.sendVerificationCode(email || 'User', code);
     if (!sent?.success) return emailSendFailed(res);
 
     res.json({ success: true, message: 'Verification code sent' });
