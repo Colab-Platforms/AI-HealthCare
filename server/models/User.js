@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true },
+  name: { type: String, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true },
   phone: { type: String, sparse: true },
   fcmToken: { type: String, default: null }, // Android/iOS push notification token
