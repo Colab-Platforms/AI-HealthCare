@@ -25,9 +25,14 @@ async function safetyRulesFor(userId) {
   try {
     const rules = foodRulesText(await getSafetyConstraints(userId));
     // Lab results from the user's own reports (HealthProfile.labFindings, 3 Dec).
-    const lab = labSummaryLines(labFacts(await loadProfileForLabs(userId)));
+    const hp = await loadProfileForLabs(userId);
+    const lab = labSummaryLines(labFacts(hp));
     const labText = lab.length ? `From the user's own lab reports (plan around these):\n${lab.map((l) => `- ${l}`).join('\n')}` : '';
-    return [rules, labText].filter(Boolean).join('\n');
+    // Home BP / sugar readings (HealthProfile.vitalFindings, 4 Dec).
+    const { vitalFacts, vitalSummaryLines } = require('../modules/health-profile/services/activityGuard/vitalRules');
+    const vit = vitalSummaryLines(vitalFacts(hp));
+    const vitText = vit.length ? `From the user's own home readings (plan around these):\n${vit.map((l) => `- ${l}`).join('\n')}` : '';
+    return [rules, labText, vitText].filter(Boolean).join('\n');
   } catch (err) {
     console.error(`[DietPlan] safety rules unavailable for user ${userId}: ${err.message}`);
     return '';

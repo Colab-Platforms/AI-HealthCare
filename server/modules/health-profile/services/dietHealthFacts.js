@@ -15,6 +15,7 @@
 // or misread values included).
 
 const { labFacts, labConditionLabels } = require('./activityGuard/labRules');
+const { vitalFacts, vitalConditionLabels } = require('./activityGuard/vitalRules');
 
 const NONE = /^none( of these)?$/i;
 // Low markers that mean "eat more of this" (deficiency), as in labFindings keys.
@@ -56,7 +57,9 @@ function dietHealthFacts(hp, legacyProfile = {}) {
     // labFindings: own reports only, newest value per marker, out of range only,
     // misread values left out (services/labFindings.js).
     const items = hp?.labFindings?.items || [];
-    const labConditions = labConditionLabels(labFacts(hp));
+    // + home readings (vitalFindings, 4 Dec): "High blood pressure (home readings)"
+    const vitals = vitalFacts(hp);
+    const labConditions = [...labConditionLabels(labFacts(hp)), ...vitalConditionLabels(vitals)];
     const labReports = items.map((i) => ({
         parameter: i.name || i.key, value: i.value, unit: i.unit || '', status: i.status, trend: i.trend, reportId: i.reportId,
     }));
@@ -84,6 +87,8 @@ function dietHealthFacts(hp, legacyProfile = {}) {
             allergies: sortedLower(allergies),
             // marker + status + value: a new report with a different value counts as new.
             labs: sortedLower(items.map((i) => `${i.key}|${i.status}|${i.value}`)),
+            // finding + level only: a new reading that keeps BP "high" is not a change.
+            vitals: sortedLower([...vitals].map(([g, f]) => `${g}|${f.status || 'high'}`)),
         },
     };
 }
@@ -107,6 +112,11 @@ function planHealthChanges(planSnapshot, current) {
         });
     }
     const keyOf = (s) => s.split('|')[0];
+    // Older snapshots have no `vitals`: treated as none, so only a real finding flags.
+    const vit = diff(planSnapshot.vitals || [], current.vitals || []);
+    if (vit.added.length || vit.removed.length) {
+        reasons.push({ code: 'NEW_VITAL_READING', added: vit.added, removed: vit.removed });
+    }
     const labs = diff(planSnapshot.labs, current.labs);
     if (labs.added.length || labs.removed.length) {
         reasons.push({

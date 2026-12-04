@@ -59,6 +59,7 @@ function supplementFacts(hp) {
         liver: /liver|hepat|cirrho/i.test(((p.conditions && p.conditions.items) || []).filter((x) => x.status !== 'resolved').map((x) => x.name).join(' ')) || c.conditionKeys.includes('fatty_liver'),
         anxiety: /anxiety|panic|bipolar|insomnia/i.test(mental),
         labs: require('./labRules').labFacts(p), // out-of-range markers of the user's own reports (3 Dec)
+        vitals: require('./vitalRules').vitalFacts(p), // home BP / sugar readings (4 Dec)
     };
 }
 
@@ -161,6 +162,7 @@ function checkSupplement(sup, facts) {
         if (d) out.push({ code: r.code, level: r.level, text: r.text(name, facts, d) });
     }
     for (const a of require('./labRules').labSupplementAlerts(name, t, facts)) out.push({ code: a.code, level: a.level, text: a.text });
+    for (const a of require('./vitalRules').vitalSupplementAlerts(name, t, facts)) out.push({ code: a.code, level: a.level, text: a.text });
     const rank = { important: 0, caution: 1 };
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }

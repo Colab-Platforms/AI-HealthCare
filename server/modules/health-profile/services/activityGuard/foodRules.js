@@ -75,6 +75,7 @@ function foodFacts(hp) {
         conditions: new Set(c.conditionKeys),
         med: { vitK: medHit(MED.vitK), grapefruit: medHit(MED.grapefruit), alcohol: medHit(MED.alcohol) },
         labs: labFacts(p), // out-of-range markers of the user's own reports (3 Dec)
+        vitals: require('./vitalRules').vitalFacts(p), // home BP / sugar readings (4 Dec)
     };
 }
 
@@ -257,6 +258,7 @@ function checkMeal(input, facts, { mode = 'logged' } = {}) {
     return [
         ...raw.map((r) => ({ code: r.code, level: r.level, text: TEXT[r.code](r.detail, mode), detail: r.detail })),
         ...labMealAlerts(hay, meal, facts), // report values: "Uric Acid 8.5 high -> mutton"
+        ...require('./vitalRules').vitalMealAlerts(hay, meal, facts, day), // home BP / sugar: "BP avg 151/95 -> achaar"
     ].sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
