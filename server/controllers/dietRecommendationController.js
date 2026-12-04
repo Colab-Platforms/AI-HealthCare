@@ -37,16 +37,14 @@ async function safetyRulesFor(userId) {
 const { labFacts, labSummaryLines, labConditionLabels } = require('../modules/health-profile/services/activityGuard/labRules');
 const loadProfileForLabs = (userId) => require('../modules/health-profile/services/profileReadService').loadProfile(userId);
 
-// "High blood sugar (lab report)" etc.: the food-DB plan's condition rules
-// (low GI, less fried / salt) pick these up like a profile condition. Never throws.
-async function labConditionsFor(userId) {
-  try {
-    return labConditionLabels(labFacts(await loadProfileForLabs(userId)));
-  } catch (err) {
-    console.error(`[DietPlan] lab findings unavailable for user ${userId}: ${err.message}`);
-    return [];
-  }
+// Diet health facts from HealthProfile (modules/health-profile/services/dietHealthFacts).
+// A failed profile read throws (with HEALTH_PROFILE_ONLY): a plan must not be
+// built as if the user had no allergies. No HealthProfile yet: the stored profile.
+const { dietHealthFacts, planHealthChanges } = require('../modules/health-profile/services/dietHealthFacts');
+async function healthFactsFor(userId, user) {
+  return dietHealthFacts(await loadProfileForLabs(userId), user?.profile);
 }
+
 
 // A dish the user rejected goes to HealthProfile diet.dislikes (the old
 // foodPreferences.foodsToAvoid). Retries on a version conflict (two quick
@@ -158,7 +156,9 @@ function buildPlanDocument(planData, userData) {
       dietaryDont: userData.foodPreferences?.dietaryDont || [],
       hasReports: userData.hasReports,
       lifestyle: userData.lifestyle,
-      alcoholSummary: userData.alcoholSummary
+      alcoholSummary: userData.alcoholSummary,
+      currentMedications: userData.currentMedications || [],
+      healthSnapshot: userData.healthSnapshot || null
     },
     nutritionGoals: {
       dailyCalorieTarget: userData.nutritionGoals.dailyCalories,
@@ -272,36 +272,14 @@ exports.generatePersonalizedDietPlan = async (req, res) => {
       });
     }
 
-    // Get latest health reports - ensure we use the correct field 'user'
-    const healthReports = await HealthReport.find({ user: userId, ...OWN_REPORT_FILTER })
-      .sort({ createdAt: -1 })
-      .limit(5);
+    const hasReports = Boolean(await HealthReport.exists({ user: userId, ...OWN_REPORT_FILTER }));
 
-    // Check if user has any reports
-    const hasReports = healthReports.length > 0;
-
-    const deficiencies = [];
-    if (hasReports) {
-      healthReports.forEach(report => {
-        if (report.aiAnalysis?.deficiencies && Array.isArray(report.aiAnalysis.deficiencies)) {
-          report.aiAnalysis.deficiencies.forEach(def => {
-            deficiencies.push({
-              nutrient: def.name || def,
-              severity: def.severity || 'detected',
-              reportId: report._id
-            });
-          });
-        }
-      });
-    }
-
-    // Lab results: HealthProfile.labFindings (newest value per marker across
-    // the user's own reports, out of range only), not every marker of the last
-    // 5 reports: those repeated old values that are normal again (3 Dec).
-    const labItems = (await loadProfileForLabs(userId).catch(() => null))?.labFindings?.items || [];
-    const labReportInsights = labItems.map((i) => ({ parameter: i.name || i.key, value: i.value, unit: i.unit || '', status: i.status, trend: i.trend, reportId: i.reportId }));
-    const reportConditions = labItems.map((i) => ({ parameter: i.name || i.key, status: i.status, value: i.value }));
-    const labConditions = await labConditionsFor(userId);
+    // Conditions, diabetes, medicines, allergies, lab results and deficiencies:
+    // all from HealthProfile, same as the auto plan and supplements (4 Dec).
+    const facts = await healthFactsFor(userId, user);
+    const deficiencies = facts.deficiencies;
+    const labReportInsights = facts.labReports;
+    const reportConditions = facts.labReports.map((i) => ({ parameter: i.parameter, status: i.status, value: i.value }));
 
     // Goal and targets come from one resolver (active HealthGoal first, the
     // User mirror second — see services/dietTargets) so every generation path
@@ -318,34 +296,8 @@ exports.generatePersonalizedDietPlan = async (req, res) => {
 
     // Calculate user's nutrition goals or use saved ones
     let nutritionGoals = null;
-    // --- Diabetes detection (Moved up to use in goal calculation) ---
-    const diabetesProfile = user.profile?.diabetesProfile || {};
-    const medicalHistoryConditions = user.profile?.medicalHistory?.conditions || [];
-    const chronicConditions = user.profile?.chronicConditions || [];
     const fitnessProfile = user.profile?.fitnessProfile || {};
-
-    const isDiabetic = !!(
-      diabetesProfile.type ||
-      medicalHistoryConditions.some(c => /diabet/i.test(c)) ||
-      chronicConditions.some(c => /diabet/i.test(c))
-    );
-
-    const isPrediabetic = !!(
-      diabetesProfile.type === 'Prediabetes' ||
-      medicalHistoryConditions.some(c => /prediabet/i.test(c))
-    );
-
-    const diabetesInfo = isDiabetic || isPrediabetic ? {
-      isDiabetic,
-      isPrediabetic,
-      diabetesType: diabetesProfile.type || 'Type 2',
-      diabetesStatus: diabetesProfile.status || 'detected',
-      hba1c: diabetesProfile.hba1c,
-      fastingGlucose: diabetesProfile.fastingGlucose,
-      postMealGlucose: diabetesProfile.postMealGlucose,
-      onMedication: diabetesProfile.onMedication,
-      medicationType: diabetesProfile.medicationType || [],
-    } : null;
+    const diabetesInfo = facts.diabetesInfo; // profile diabetes details or a diabetes condition
 
     nutritionGoals = targets;
     console.log(`[DietGeneration] Targets for ${userId}: goal=${targets.goal} kcal=${targets.calorieGoal} (source: ${targets.source})`);
@@ -383,14 +335,11 @@ exports.generatePersonalizedDietPlan = async (req, res) => {
       activityLevel: user.profile?.activityLevel || 'moderately_active',
       fitnessGoals: user.profile?.fitnessGoals || [],
       primaryFitnessGoal: fitnessProfile.primaryGoal || '',
-      medicalConditions: [
-        ...(user.profile?.medicalConditions || []),
-        ...medicalHistoryConditions,
-        ...chronicConditions,
-        ...labConditions, // "High blood sugar (lab report)": own lab results (3 Dec)
-      ].filter((v, i, a) => v && a.indexOf(v) === i), // dedupe
-      allergies: user.profile?.allergies || [],
-      currentMedications: user.profile?.medicalHistory?.currentMedications || [],
+      // + "High blood sugar (lab report)": own lab results (3 Dec)
+      medicalConditions: [...new Set([...facts.conditions, ...facts.labConditions])],
+      allergies: facts.allergies,
+      currentMedications: facts.medicines,
+      healthSnapshot: facts.snapshot, // saved on the plan; compared on read (stale check)
       hasReports: hasReports,
       labReports: labReportInsights,
       reportConditions: reportConditions,
@@ -946,6 +895,14 @@ async function buildPlanStaleness(plan, user) {
     if (planKcal && targets.calorieGoal && Math.abs(planKcal - targets.calorieGoal) / targets.calorieGoal > 0.05) {
       reasons.push({ code: 'CALORIES_CHANGED', from: planKcal, to: targets.calorieGoal });
     }
+
+    // A condition / allergy / medicine changed, or a new own report changed a
+    // lab result, since the plan was made (4 Dec). Plans without a snapshot
+    // (older ones) are not flagged for this.
+    if (plan.inputData?.healthSnapshot && user?._id) {
+      const now = (await healthFactsFor(user._id, user)).snapshot;
+      reasons.push(...planHealthChanges(plan.inputData.healthSnapshot, now));
+    }
   } catch (err) {
     console.warn('[DietPlan] Staleness check failed:', err.message);
   }
@@ -1140,25 +1097,11 @@ exports.generateSupplementRecommendations = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    // Get latest health reports - using correct field name 'user'
-    const healthReports = await HealthReport.find({ user: userId, ...OWN_REPORT_FILTER })
-      .sort({ createdAt: -1 })
-      .limit(5);
-
-    // Extract deficiencies
-    const deficiencies = [];
-    healthReports.forEach(report => {
-      if (report.aiAnalysis?.deficiencies) {
-        report.aiAnalysis.deficiencies.forEach(def => {
-          deficiencies.push({
-            nutrient: def.name || def,
-            severity: def.severity || 'detected',
-            labValue: def.value || '',
-            reportId: report._id
-          });
-        });
-      }
-    });
+    // Deficiencies: low vitamin / mineral markers of the user's own reports
+    // (HealthProfile.labFindings: newest value, misread values left out), not
+    // the AI text of the last 5 reports (old or already fixed values) (4 Dec).
+    const facts = await healthFactsFor(userId, user);
+    const deficiencies = facts.deficiencies;
 
     if (deficiencies.length === 0) {
       return res.json({
@@ -1174,11 +1117,9 @@ exports.generateSupplementRecommendations = async (req, res) => {
       age: user.profile?.age || user.age,
       gender: user.profile?.gender || user.gender,
       dietaryPreference: resolveDietaryPreference(user).value,
-      // Real paths (profile.medicalConditions / currentMedications never existed,
-      // so supplements were suggested blind to medicines and conditions).
-      medicalConditions: [...(user.profile?.healthConditions || []), ...(user.profile?.chronicConditions || [])].filter((c) => c && c !== 'None of these'),
-      currentMedications: user.profile?.medicalHistory?.currentMedications || [],
-      allergies: user.profile?.allergies || [],
+      medicalConditions: [...new Set([...facts.conditions, ...facts.labConditions])],
+      currentMedications: facts.medicines,
+      allergies: facts.allergies,
       safetyRules: await safetyRulesFor(userId),
     };
 
@@ -1346,19 +1287,8 @@ exports.generateDietAfterReport = async (userId) => {
     const user = await User.findById(userId).lean().then(withProfile); // health facts from HealthProfile
     if (!user) throw new Error('User not found');
 
-    // --- Diabetes detection ---
-    const diabetesProfile = user.profile?.diabetesProfile || {};
-    const medicalHistoryConditions = user.profile?.medicalHistory?.conditions || [];
-    const chronicConditions = user.profile?.chronicConditions || [];
-    const isDiabetic = !!(
-      diabetesProfile.type ||
-      medicalHistoryConditions.some(c => /diabet/i.test(c)) ||
-      chronicConditions.some(c => /diabet/i.test(c))
-    );
-    const isPrediabetic = !!(
-      diabetesProfile.type === 'Prediabetes' ||
-      medicalHistoryConditions.some(c => /prediabet/i.test(c))
-    );
+    // Same HealthProfile facts as the interactive path (4 Dec).
+    const facts = await healthFactsFor(userId, user);
 
     const currentWeight = user.profile?.weight || 70;
     const height = user.profile?.height || 170;
@@ -1371,20 +1301,8 @@ exports.generateDietAfterReport = async (userId) => {
     const nutritionGoals = await resolveDietTargets(user);
     const bmiGoal = nutritionGoals.goal;
 
-    const diabetesInfo = isDiabetic || isPrediabetic ? {
-      isDiabetic,
-      isPrediabetic,
-      diabetesType: diabetesProfile.type || 'Type 2'
-    } : null;
-
-    // Get latest report data
-    const healthReports = await HealthReport.find({ user: userId, ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).limit(3);
-    const deficiencies = [];
-    healthReports.forEach(r => {
-      if (r.aiAnalysis?.deficiencies && Array.isArray(r.aiAnalysis.deficiencies)) {
-        r.aiAnalysis.deficiencies.forEach(d => deficiencies.push({ nutrient: d.name || d, severity: d.severity || 'detected' }));
-      }
-    });
+    const diabetesInfo = facts.diabetesInfo;
+    const deficiencies = facts.deficiencies; // own lab results, misread values left out
     const { getAlcoholSummary, buildAlcoholContextForAI } = require('../utils/alcoholLog');
     const alcoholSummary = getAlcoholSummary(user.alcoholLog || {});
     const lifestyle = user.profile?.lifestyle || {};
@@ -1414,8 +1332,12 @@ exports.generateDietAfterReport = async (userId) => {
       country: user.foodPreferences?.country || 'India',
       state: user.foodPreferences?.state || null,
       city: user.foodPreferences?.city || null,
-      medicalConditions: [...(user.profile?.medicalConditions || []), ...(await labConditionsFor(userId))], // + own lab results (3 Dec)
-      allergies: user.profile?.allergies || [],
+      medicalConditions: [...new Set([...facts.conditions, ...facts.labConditions])], // + own lab results (3 Dec)
+      allergies: facts.allergies,
+      currentMedications: facts.medicines,
+      hasReports: Boolean(await HealthReport.exists({ user: userId, ...OWN_REPORT_FILTER })), // also runs on profile save, not only after a report
+      labReports: facts.labReports,
+      healthSnapshot: facts.snapshot,
       // Was built above and never passed on, so diabetic users got no diabetes
       // context in auto-generated plans.
       diabetesInfo,
