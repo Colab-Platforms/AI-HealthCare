@@ -155,95 +155,45 @@ async function attachProfileSuggestions(userId, report) {
 
 // Score, long-term score and auto-comparison: run for the user's own report,
 // on upload or when the user confirms "this is mine".
+// The user's earlier own reports with test values, for comparisons.
+async function compareOwnReport(userId, report) {
+  const { compareWithEarlier } = require('../modules/health-profile/services/reportCompare');
+  const earlier = await HealthReport.find({
+    user: userId, _id: { $ne: report._id }, status: 'completed', ...OWN_REPORT_FILTER,
+  }).sort({ reportDate: -1, createdAt: -1 }).limit(30).select('reportType reportDate createdAt aiAnalysis.metrics valueChecks').lean();
+  return compareWithEarlier(report.toObject ? report.toObject() : report, earlier);
+}
+
+// Stored / sent comparison shape. Keeps the old field names (overallTrend,
+// metricChanges, sharedMetricCount) so existing app screens keep working.
+const comparisonData = (r) => ({
+  overallTrend: r.overallTrend,
+  improvedCount: r.improvedCount,
+  worsenedCount: r.worsenedCount,
+  sameCount: r.sameCount,
+  sharedMetricCount: r.sharedMetricCount,
+  metricChanges: r.markers,
+});
+
 async function applyOwnReportEffects(userId, updatedReport) {
   await User.updateOne({ _id: userId }, { $set: { 'healthMetrics.lastCheckup': new Date() } });
 
-  // Auto-Comparison.
-  //
-  // This used to match the previous report on an exact `reportType` string —
-  // but `reportType` is overwritten a few lines above with the AI-detected
-  // `documentType`, which drifts freely between uploads of the SAME panel
-  // ("Essential Health Check Panel" / "Health Checkup" / "Blood Test"). The
-  // lookup therefore almost never matched and comparisons silently never
-  // fired. Match on the stable `category` enum instead, then pick the
-  // candidate that actually shares the most markers.
+  // Auto-comparison, test by test (reportCompare): each test against the last
+  // reading of the same test in the user's earlier own reports, whatever those
+  // reports were called (thyroid -> CBC -> thyroid). Same engine as
+  // GET /reports/:id/compare, so both always agree (4 Dec).
   try {
-    const candidates = await HealthReport.find({
-      user: userId,
-      category: updatedReport.category,
-      _id: { $ne: updatedReport._id },
-        ...OWN_REPORT_FILTER, // only own reports
-      status: 'completed',
-      createdAt: { $lt: updatedReport.createdAt }
-    }).sort({ createdAt: -1 }).limit(20);
-
-    const currentMetrics = updatedReport.aiAnalysis?.metrics || {};
-    // Values the AI may have misread take no part until the user confirms them.
-    const suspectKeys = (r) => new Set((r.valueChecks || []).filter((c) => c.status === 'suspect').map((c) => c.key));
-    const currentSuspect = suspectKeys(updatedReport);
-    const currentKeys = new Set(Object.keys(currentMetrics).map(canonicalMetricName).filter((k) => !currentSuspect.has(k)));
-
-    // Canonicalise both sides at read time so reports saved before metric
-    // normalisation existed still match.
-    let prev = null;
-    let sharedKeys = [];
-    for (const candidate of candidates) {
-      const candSuspect = suspectKeys(candidate);
-      const keys = Object.keys(candidate.aiAnalysis?.metrics || {}).map(canonicalMetricName).filter((k) => !candSuspect.has(k));
-      const shared = keys.filter(k => currentKeys.has(k));
-      if (shared.length > sharedKeys.length) {
-        prev = candidate;
-        sharedKeys = shared;
-      }
-    }
-
-    // Require real overlap — comparing a lipid panel against a thyroid panel
-    // because both are `lab_report` would be worse than not comparing at all.
-    if (prev && prev.aiAnalysis && sharedKeys.length >= 2) {
-      // Per-marker deltas, now that shared markers are reliably identifiable.
-      const prevMetrics = {};
-      for (const [rawName, metric] of Object.entries(prev.aiAnalysis?.metrics || {})) {
-        prevMetrics[canonicalMetricName(rawName)] = metric;
-      }
-
-      const metricChanges = [];
-      for (const key of sharedKeys) {
-        const currentValue  = Number(currentMetrics[key]?.value);
-        const previousValue = Number(prevMetrics[key]?.value);
-        if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue)) continue;
-
-        const delta = currentValue - previousValue;
-        metricChanges.push({
-          name: key,
-          unit: currentMetrics[key]?.unit || prevMetrics[key]?.unit || '',
-          currentValue,
-          previousValue,
-          delta: Number(delta.toFixed(4)),
-          percentChange: previousValue !== 0 ? Number(((delta / Math.abs(previousValue)) * 100).toFixed(1)) : null,
-          currentStatus:  currentMetrics[key]?.status || null,
-          previousStatus: prevMetrics[key]?.status || null,
-        });
-      }
-
-        // Trend from markers: out of range -> normal is better, the reverse is worse.
-        const isOff = (st) => /high|low|abnormal|critical/i.test(String(st || ''));
-        const improved = metricChanges.filter(m => isOff(m.previousStatus) && !isOff(m.currentStatus)).length;
-        const worsened = metricChanges.filter(m => !isOff(m.previousStatus) && isOff(m.currentStatus)).length;
-        const overallTrend = improved > worsened ? 'improving' : worsened > improved ? 'declining' : 'stable';
-
-        updatedReport.comparison = {
-        previousReportId:   prev._id,
-        previousReportDate: prev.createdAt,
-        data: {
-          overallTrend,
-          improvedCount: improved,
-          worsenedCount: worsened,
-          sharedMetricCount: sharedKeys.length,
-          metricChanges,
-        }
+    const result = await compareOwnReport(userId, updatedReport);
+    if (result && result.sharedMetricCount > 0) {
+      updatedReport.comparison = {
+        previousReportId: result.latestPreviousReport._id,
+        previousReportDate: result.latestPreviousReport.reportDate || result.latestPreviousReport.createdAt,
+        data: comparisonData(result),
       };
-      await updatedReport.save();
+    } else {
+      updatedReport.comparison = undefined;
     }
+    await updatedReport.save();
   } catch (e) { console.warn('Comparison failed:', e.message); }
 }
 
@@ -692,24 +642,23 @@ exports.getReportStatus = async (req, res) => {
   }
 };
 
+// Test-by-test comparison with the user's earlier own reports (4 Dec): no AI
+// call, the same engine as the comparison saved after upload. Each test
+// against its own last reading, whatever the earlier report was called.
 exports.compareWithPrevious = async (req, res) => {
   try {
     const currentReport = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
     if (!currentReport) return res.status(404).json({ message: 'Report not found' });
-    const previousReport = await HealthReport.findOne({
-      user: req.user._id,
-      reportType: currentReport.reportType,
-      ...OWN_REPORT_FILTER,
-      _id: { $ne: currentReport._id },
-      status: 'completed',
-      createdAt: { $lt: currentReport.createdAt }
-    }).sort({ createdAt: -1 });
-    if (!previousReport) return res.status(404).json({ message: 'No previous report found for comparison' });
-    const comparison = await compareReports(currentReport, previousReport, req.user.profile);
+    if (!isOwnReport(currentReport)) {
+      return res.status(409).json({ code: 'NOT_OWN_REPORT', message: "Only your own reports are compared" });
+    }
+    const result = await compareOwnReport(req.user._id, currentReport);
+    if (!result.sharedMetricCount) return res.status(404).json({ message: 'No previous report found for comparison' });
+    const prev = result.latestPreviousReport;
     res.json({
-      comparison,
-      currentReport: { _id: currentReport._id, reportType: currentReport.reportType, createdAt: currentReport.createdAt },
-      previousReport: { _id: previousReport._id, reportType: previousReport.reportType, createdAt: previousReport.createdAt }
+      comparison: comparisonData(result),
+      currentReport: { _id: currentReport._id, reportType: currentReport.reportType, createdAt: currentReport.createdAt, reportDate: currentReport.reportDate },
+      previousReport: { _id: prev._id, reportType: prev.reportType, createdAt: prev.createdAt, reportDate: prev.reportDate },
     });
   } catch (error) {
     res.status(500).json({ message: error.message });

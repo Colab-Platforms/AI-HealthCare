@@ -30,7 +30,7 @@ test('owner answer: self adds the comparison, family removes it, the score never
     const base = { user: userId, reportType: 'Blood Test', category: 'lab_report', status: 'completed' };
     try {
         const old = await HealthReport.create({ ...base, aiAnalysis: { healthScore: 70, metrics }, owner: { verdict: 'self', decidedBy: 'auto' } });
-        const dad = await HealthReport.create({ ...base, patientName: 'Rajesh Kumar', aiAnalysis: { healthScore: 55, metrics: { hemoglobin: { value: 12 }, tsh: { value: 6 } } }, owner: { verdict: 'needs_confirmation', reasons: ['name_differs'], decidedBy: 'auto' } });
+        const dad = await HealthReport.create({ ...base, patientName: 'Rajesh Kumar', aiAnalysis: { healthScore: 55, metrics: { hemoglobin: { value: 12, unit: 'g/dL' }, tsh: { value: 6, unit: 'mIU/L' } } }, owner: { verdict: 'needs_confirmation', reasons: ['name_differs'], decidedBy: 'auto' } });
         const req = (body, id = dad._id) => ({ params: { id: String(id) }, body, user: { _id: userId } });
 
 

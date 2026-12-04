@@ -91,6 +91,19 @@ test('own report -> labFindings + question -> "yes" adds the condition; father\'
         hp3 = await HealthProfile.findOne({ user: userId }).lean();
         assert.deepEqual(hp3.labFindings.items.filter((i) => /ldl/i.test(i.key)).map((i) => [i.value, i.status]), [[160, 'high']]);
         assert.equal((await call(ctrl.answerValueCheck, vreq({ action: 'confirm' }))).code, 409);
+
+        // Compare API: test by test, no AI; HbA1c 7.1 (20 Nov) -> 6.5 (1 Dec), the LDL report in between is skipped.
+        const later = await upload({ patientName: 'Amish Kumar', patientAge: 30, patientGender: 'Male', reportDate: '2026-12-01', metrics: { HbA1c: { value: 6.5, unit: '%', status: 'high', normalRange: '4-5.6' } } });
+        const t0 = Date.now();
+        const cmp = await call(ctrl.compareWithPrevious, { params: { id: String(later._id) }, user: { _id: userId } });
+        const ms = Date.now() - t0;
+        console.log(`compare API took ${ms} ms`);
+        assert.equal(cmp.code, 200);
+        assert.deepEqual(cmp.body.comparison.metricChanges.map((x) => [x.name, x.previousValue, x.currentValue, x.change]), [['HbA1c', 7.1, 6.5, 'better']]);
+        assert.equal(String(cmp.body.previousReport._id), String(mine._id));
+        assert.equal(later.comparison.data.overallTrend, 'improving', 'saved comparison says the same');
+        const dadCmp = await call(ctrl.compareWithPrevious, { params: { id: String(dad._id) }, user: { _id: userId } });
+        assert.equal(dadCmp.code, 409, "a family member's report is not compared with the user's");
     } finally {
         await HealthReport.deleteMany({ user: userId });
         await HealthProfile.deleteOne({ user: userId });
