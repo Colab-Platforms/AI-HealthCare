@@ -26,7 +26,11 @@ test('own report -> labFindings + question -> "yes" adds the condition; father\'
     // Stub the AI before the controller takes its reference.
     const ai = require('../services/aiService');
     let next = null;
-    ai.analyzeHealthReport = async () => JSON.parse(JSON.stringify(next));
+    let sentUser = null;
+    ai.analyzeHealthReport = async (text, user) => { sentUser = user; return JSON.parse(JSON.stringify(next)); };
+    // No real email or push from a test.
+    require('../services/emailService').sendReportAnalysisComplete = async () => {};
+    require('../services/lifecycleNotificationService').notifyReportReady = async () => {};
     const ctrl = require('../controllers/healthController');
     const HealthReport = require('../models/HealthReport');
     const User = require('../models/User');
@@ -44,6 +48,9 @@ test('own report -> labFindings + question -> "yes" adds the condition; father\'
     try {
         const mine = await upload({ patientName: 'Amish Kumar', patientAge: 30, patientGender: 'Male', metrics: { HbA1c: { value: 7.1, unit: '%', status: 'high', normalRange: '4-5.6' } } });
         assert.equal(mine.status, 'completed', 'analysis must not fail');
+        assert.equal(sentUser.name, undefined, 'the name never goes to the AI');
+        assert.deepEqual(sentUser.patientContext, { age: 30, gender: 'male', conditions: [], medicines: [] });
+        assert.doesNotMatch(ai.reportUserContext(sentUser, 'Blood Test'), /Amish/);
         assert.equal(mine.owner.verdict, 'self');
         assert.equal(mine.aiAnalysis.healthScore, undefined);
         const hp = await HealthProfile.findOne({ user: userId }).lean();
@@ -66,6 +73,24 @@ test('own report -> labFindings + question -> "yes" adds the condition; father\'
         assert.deepEqual(dad.profileSuggestions || [], []);
         const hp2 = await HealthProfile.findOne({ user: userId }).lean();
         assert.equal(hp2.labFindings.items.some((i) => /ldl/i.test(i.key)), false, "father's LDL never in the profile");
+
+        // Misread value: LDL "1600" (should be 160) is flagged and used nowhere until corrected.
+        const misread = await upload({ patientName: 'Amish Kumar', patientAge: 30, patientGender: 'Male', reportDate: '2026-11-25', metrics: { 'LDL Cholesterol': { value: 1600, unit: 'mg/dL', status: 'high', normalRange: '0-100' } } });
+        assert.equal(misread.status, 'completed');
+        assert.deepEqual(misread.valueChecks.map((c) => [c.key, c.status, c.reasons]), [['LDL Cholesterol', 'suspect', ['impossible', 'far_outside_range']]]);
+        assert.deepEqual(misread.profileSuggestions || [], [], 'no question from a suspect value');
+        let hp3 = await HealthProfile.findOne({ user: userId }).lean();
+        assert.equal(hp3.labFindings.items.some((i) => /ldl/i.test(i.key)), false, 'suspect value not in the profile');
+
+        const vreq = (body) => ({ params: { id: String(misread._id), key: 'LDL Cholesterol' }, body, user: { _id: userId } });
+        assert.equal((await call(ctrl.answerValueCheck, vreq({ action: 'correct', value: 'abc' }))).code, 400);
+        const fixed = await call(ctrl.answerValueCheck, vreq({ action: 'correct', value: 160 }));
+        assert.equal(fixed.code, 200);
+        assert.equal(fixed.body.check.status, 'corrected');
+        assert.deepEqual(fixed.body.profileSuggestions.map((s) => s.key), ['cholesterol'], 'question asked once the value is real');
+        hp3 = await HealthProfile.findOne({ user: userId }).lean();
+        assert.deepEqual(hp3.labFindings.items.filter((i) => /ldl/i.test(i.key)).map((i) => [i.value, i.status]), [[160, 'high']]);
+        assert.equal((await call(ctrl.answerValueCheck, vreq({ action: 'confirm' }))).code, 409);
     } finally {
         await HealthReport.deleteMany({ user: userId });
         await HealthProfile.deleteOne({ user: userId });

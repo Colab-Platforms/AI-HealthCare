@@ -37,7 +37,7 @@ async function migrateUser(userId, { apply = false } = {}) {
 
     const reports = await HealthReport.find({ user: id, status: 'completed', ...OWN_REPORT_FILTER })
         .sort({ reportDate: -1, createdAt: -1 }).limit(40)
-        .select('reportDate createdAt aiAnalysis.metrics').lean();
+        .select('reportDate createdAt aiAnalysis.metrics valueChecks').lean();
     const next = buildLabFindings(reports);
     const trends = next.items.reduce((acc, i) => ({ ...acc, [i.trend]: (acc[i.trend] || 0) + 1 }), {});
 

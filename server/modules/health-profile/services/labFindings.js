@@ -86,9 +86,11 @@ function buildLabFindings(reports = []) {
 
     for (const r of sorted) {
         const seen = new Set(); // one reading per marker per report
+        // A value the AI may have misread is never used until the user confirms or corrects it.
+        const suspect = new Set((r.valueChecks || []).filter((c) => c.status === 'suspect').map((c) => c.key));
         for (const [rawName, metric] of Object.entries(r.aiAnalysis?.metrics || {})) {
             const key = canonicalMetricName(rawName);
-            if (!key || seen.has(key)) continue;
+            if (!key || seen.has(key) || suspect.has(key)) continue;
             const value = numberOf(metric?.value ?? metric?.result);
             if (value === null) continue;
             seen.add(key);
@@ -142,7 +144,7 @@ async function rebuildLabFindings(userId, {
     const reports = await HealthReport.find({ user: userId, status: 'completed', ...OWN_REPORT_FILTER })
         .sort({ reportDate: -1, createdAt: -1 })
         .limit(MAX_REPORTS)
-        .select('reportDate createdAt aiAnalysis.metrics')
+        .select('reportDate createdAt aiAnalysis.metrics valueChecks')
         .lean();
     return writer.setLabFindings(userId, buildLabFindings(reports));
 }

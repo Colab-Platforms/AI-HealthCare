@@ -11,6 +11,19 @@ const healthReportSchema = new mongoose.Schema({
   patientName: { type: String, description: 'Patient name extracted from report for validation' },
   patientAge: { type: Number, description: 'Patient age extracted from report' },
   patientGender: { type: String, description: 'Patient gender extracted from report' },
+  // Values the AI may have misread (4 Dec, labValueCheck.js): kept, shown with
+  // "please check this value", and used nowhere (lab findings, warnings,
+  // comparison) until the user confirms or corrects them.
+  valueChecks: [new mongoose.Schema({
+    key: { type: String, required: true },          // canonical marker name
+    name: String,                                   // as on the report (aiAnalysis.metrics key)
+    value: Number,                                  // what the AI read
+    unit: String,
+    reasons: [String],                              // impossible | far_outside_range | jump_from_previous | not_in_report_text
+    status: { type: String, enum: ['suspect', 'confirmed', 'corrected'], default: 'suspect' },
+    correctedValue: Number,
+    answeredAt: Date,
+  }, { _id: false })],
   // "Has a doctor told you that you have diabetes?" (4 Dec): asked when this
   // own report shows an out-of-range value with no matching condition in the
   // profile. Only a "yes" adds the condition (labProfileSuggestions.js).

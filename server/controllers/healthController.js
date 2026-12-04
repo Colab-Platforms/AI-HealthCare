@@ -58,6 +58,63 @@ const isOwnReport = (report) => !report?.owner?.verdict || report.owner.verdict 
 
 // Pure name / age / gender check on what the analysis already extracted: no AI
 // call, ~0.01 ms. A user who already said "mine" on a re-analysis keeps it.
+// What the report AI may know about the person: age, gender, active
+// conditions, active medicines from HealthProfile. No name. null when there is
+// no profile or it can't be read (the analysis then runs without it).
+async function reportPatientContext(userId) {
+  try {
+    const hp = await require('../modules/health-profile/models/HealthProfile')
+      .findOne({ user: userId }).select('basic conditions medications').lean();
+    if (!hp) return null;
+    const { ageFrom } = require('../modules/health-profile/services/profileFacts');
+    const names = (list, pick) => (list?.items || []).filter(pick).map((i) => String(i.name || '').trim()).filter(Boolean).slice(0, 10);
+    return {
+      age: ageFrom(hp.basic),
+      gender: hp.basic?.gender || null,
+      conditions: names(hp.conditions, (c) => c.status !== 'resolved'),
+      medicines: names(hp.medications, (m) => m.active !== false),
+    };
+  } catch (err) {
+    console.error(`[BG] patient context unavailable for ${userId}: ${err.message}`);
+    return null;
+  }
+}
+
+// Values the AI may have misread (labValueCheck). The jump check compares with
+// the user's earlier OWN reports only. Answers already given (re-analysis)
+// stay. Never throws: a failed check leaves the values unchecked, as before.
+async function checkReportValues(userId, report, extractedText) {
+  try {
+    const { checkValues } = require('../modules/health-profile/services/labValueCheck');
+    const previous = new Map();
+    if (isOwnReport(report)) {
+      const earlier = await HealthReport.find({
+        user: userId, _id: { $ne: report._id }, status: 'completed', ...OWN_REPORT_FILTER,
+      }).sort({ reportDate: -1, createdAt: -1 }).limit(10).select('aiAnalysis.metrics valueChecks').lean();
+      for (const r of earlier) {
+        const suspect = new Set((r.valueChecks || []).filter((c) => c.status === 'suspect').map((c) => c.key));
+        for (const [name, m] of Object.entries(r.aiAnalysis?.metrics || {})) {
+          const key = canonicalMetricName(name);
+          const value = Number(String(m?.value ?? '').replace(/,/g, ''));
+          if (key && !suspect.has(key) && !previous.has(key) && Number.isFinite(value)) previous.set(key, { value, unit: m?.unit || '' });
+        }
+      }
+    }
+    const answered = (report.valueChecks || []).filter((c) => c.status !== 'suspect');
+    // Re-analysis: a value the user corrected wins over the AI's new reading.
+    for (const c of answered) {
+      const m = c.status === 'corrected' && report.aiAnalysis?.metrics?.[c.name];
+      if (m) m.value = c.correctedValue;
+    }
+    const found = checkValues(report.aiAnalysis?.metrics || {}, { extractedText: extractedText || '', previous })
+      .filter((c) => !answered.some((a) => a.key === c.key));
+    return [...answered, ...found.map((c) => ({ ...c, status: 'suspect' }))];
+  } catch (err) {
+    console.error(`[BG] value check failed for report ${report._id}: ${err.message}`);
+    return report.valueChecks || [];
+  }
+}
+
 // Never throws: a failed check must not fail the upload; then the user is asked.
 async function decideOwner(userDoc, report) {
   if (report.owner?.decidedBy === 'user') return report.owner;
@@ -121,14 +178,18 @@ async function applyOwnReportEffects(userId, updatedReport) {
     }).sort({ createdAt: -1 }).limit(20);
 
     const currentMetrics = updatedReport.aiAnalysis?.metrics || {};
-    const currentKeys = new Set(Object.keys(currentMetrics).map(canonicalMetricName));
+    // Values the AI may have misread take no part until the user confirms them.
+    const suspectKeys = (r) => new Set((r.valueChecks || []).filter((c) => c.status === 'suspect').map((c) => c.key));
+    const currentSuspect = suspectKeys(updatedReport);
+    const currentKeys = new Set(Object.keys(currentMetrics).map(canonicalMetricName).filter((k) => !currentSuspect.has(k)));
 
     // Canonicalise both sides at read time so reports saved before metric
     // normalisation existed still match.
     let prev = null;
     let sharedKeys = [];
     for (const candidate of candidates) {
-      const keys = Object.keys(candidate.aiAnalysis?.metrics || {}).map(canonicalMetricName);
+      const candSuspect = suspectKeys(candidate);
+      const keys = Object.keys(candidate.aiAnalysis?.metrics || {}).map(canonicalMetricName).filter((k) => !candSuspect.has(k));
       const shared = keys.filter(k => currentKeys.has(k));
       if (shared.length > sharedKeys.length) {
         prev = candidate;
@@ -232,7 +293,8 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
       }
     }
 
-    aiAnalysis = await analyzeHealthReport(extractedText, userDoc, {
+    // The AI gets the user's age / gender / conditions / medicines, never the name (4 Dec).
+    aiAnalysis = await analyzeHealthReport(extractedText, { _id: userDoc._id, patientContext: await reportPatientContext(userDoc._id) }, {
       buffer: dataBuffer,
       mimetype: fileMimetype
     }, 'general', {
@@ -282,6 +344,7 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     if (aiAnalysis.patientGender) updatedReport.patientGender = String(aiAnalysis.patientGender).trim();
 
     updatedReport.owner = await decideOwner(userDoc, updatedReport);
+    updatedReport.valueChecks = await checkReportValues(userId, updatedReport, extractedText); // misread numbers
 
     updatedReport.markModified('aiAnalysis');
     await updatedReport.save();
@@ -591,7 +654,7 @@ exports.getReportById = async (req, res) => {
 exports.getReportStatus = async (req, res) => {
   try {
     const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id })
-      .select('status aiAnalysis.summary reportType createdAt owner profileSuggestions');
+      .select('status aiAnalysis.summary reportType createdAt owner profileSuggestions valueChecks');
     if (!report) return res.status(404).json({ message: 'Report not found' });
 
     // 🔧 AUTO-RECOVER: If report stuck in 'processing' for >10 minutes, mark as failed
@@ -621,6 +684,7 @@ exports.getReportStatus = async (req, res) => {
       summary: report.aiAnalysis?.summary || '',
       owner: report.owner?.verdict || 'self', // 'needs_confirmation' -> app asks "Is this your report?"
       profileSuggestions: (report.profileSuggestions || []).filter((s) => s.status === 'pending'), // "Has a doctor told you ...?"
+      valueChecks: (report.valueChecks || []).filter((c) => c.status === 'suspect'), // "Please check this value"
       createdAt: report.createdAt
     });
   } catch (error) {
@@ -1114,6 +1178,61 @@ exports.answerProfileSuggestion = async (req, res) => {
   } catch (error) {
     console.error('answerProfileSuggestion failed:', error.message);
     res.status(error.status === 400 ? 400 : 500).json({ success: false, message: error.status === 400 ? error.message : 'Could not save your answer' });
+  }
+};
+
+/**
+ * POST /reports/:id/value-checks/:key  { action: 'confirm' | 'correct', value? }
+ * The user's answer to "Please check this value" (4 Dec). 'confirm' = the AI
+ * read it right; 'correct' = the user types the value on the report. Either
+ * way the value is then used: lab findings, condition questions and the
+ * comparison are rebuilt.
+ */
+exports.answerValueCheck = async (req, res) => {
+  try {
+    const { action } = req.body || {};
+    if (!['confirm', 'correct'].includes(action)) {
+      return res.status(400).json({ success: false, code: 'INVALID_ACTION', message: "action must be 'confirm' or 'correct'" });
+    }
+    const value = Number(req.body.value);
+    if (action === 'correct' && !(Number.isFinite(value) && value >= 0 && value < 1e7)) {
+      return res.status(400).json({ success: false, code: 'INVALID_VALUE', message: 'value must be a number' });
+    }
+    const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
+    const check = (report.valueChecks || []).find((c) => c.key === req.params.key);
+    if (!check) return res.status(404).json({ success: false, code: 'CHECK_NOT_FOUND', message: 'No such value to check on this report' });
+    if (check.status !== 'suspect') return res.status(409).json({ success: false, code: 'ALREADY_ANSWERED', message: 'Already answered', check });
+
+    check.status = action === 'confirm' ? 'confirmed' : 'corrected';
+    check.answeredAt = new Date();
+    if (action === 'correct') {
+      check.correctedValue = value;
+      const metric = report.aiAnalysis?.metrics?.[check.name];
+      if (metric) {
+        metric.value = value;
+        // The AI's high / low was for the misread number: recompute from the printed range.
+        const { rangeOf, statusOf } = require('../modules/health-profile/services/labFindings');
+        if (rangeOf(metric.normalRange)) metric.status = statusOf(metric, value);
+        report.markModified('aiAnalysis');
+      }
+    }
+    report.markModified('valueChecks');
+    await report.save();
+
+    const userId = req.user._id;
+    if (isOwnReport(report)) {
+      await rebuildLabFindingsSafe(userId);
+      await attachProfileSuggestions(userId, report);
+      await applyOwnReportEffects(userId, report); // comparison now includes this value
+    }
+    await invalidateUserHealthCache(userId);
+    cache.delete(`reports:${userId}`);
+    const fresh = await HealthReport.findById(report._id).select('valueChecks profileSuggestions').lean();
+    res.json({ success: true, check: fresh.valueChecks.find((c) => c.key === check.key), profileSuggestions: (fresh.profileSuggestions || []).filter((s) => s.status === 'pending') });
+  } catch (error) {
+    console.error('answerValueCheck failed:', error.message);
+    res.status(500).json({ success: false, message: 'Could not save your answer' });
   }
 };
 
