@@ -10,6 +10,7 @@ import {
 import { useAuth } from "./context/AuthContext";
 import PageLoader from "./components/PageLoader";
 import UpdatedLandingPage from "./pages/UpdatedLandingPage";
+import TakeHeroLanding from "./pages/TakeHeroLanding";
 import HelpWidget from "./components/HelpWidget";
 import { isPublicPath } from "./utils/publicPaths";
 import { isSpaPath } from "./seo/site";
@@ -101,7 +102,7 @@ export default function App() {
             path="/"
             element={
               <SmoothScrollLayout>
-                <UpdatedLandingPage />
+                <TakeHeroLanding />
               </SmoothScrollLayout>
             }
           />

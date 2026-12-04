@@ -1290,3 +1290,29 @@ textarea {
 }
 .tk-admin select option { color: #0B1B3A; background: #fff; }
 .tk-admin input::placeholder, .tk-admin textarea::placeholder { color: #94a3b8; }
+
+
+/* Take Health home page: a screen height that does not jump when the mobile browser's
+   address bar shows or hides. 100svh = the smallest visible height. */
+:root { --tk-vh: 100vh; }
+@supports (height: 100svh) { :root { --tk-vh: 100svh; } }
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+.lenis.lenis-stopped { overflow: hidden; }
+
+
+/* Brand fonts for the Take Health home page (files in /public/fonts/brand).
+   Founders Grotesk: its file puts the capitals high in the line (ascent = cap height 630,
+   descent 370), so ascent/descent overrides re-centre them: buttons, pills and the menu
+   then look vertically centred.
+   NOTE: the ABC Diatype Expanded files are Dinamo TRIAL versions. Trial licences normally do
+   not allow use on a public website; replace them with licensed web fonts before going live. */
+@font-face { font-family: 'ABC Diatype Expanded'; src: url('/fonts/brand/ABCDiatypeExpanded-Regular.otf') format('opentype'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'ABC Diatype Expanded'; src: url('/fonts/brand/ABCDiatypeExpanded-Medium.otf') format('opentype'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'ABC Diatype Expanded'; src: url('/fonts/brand/ABCDiatypeExpanded-Bold.otf') format('opentype'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Light.otf') format('opentype'); font-weight: 300; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
+@font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Regular.otf') format('opentype'); font-weight: 400; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
+@font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Medium.otf') format('opentype'); font-weight: 500; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
+@font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Semibold.otf') format('opentype'); font-weight: 600; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
+@font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Bold.otf') format('opentype'); font-weight: 700; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }

@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useRef } from "react";
+import AutoRiseHeadings from "../components/AutoRiseHeadings";
 import SEO from "../hooks/useSEO";
 import Hero from "../components/how-it-works/Hero";
 import Steps from "../components/how-it-works/Steps";
@@ -10,8 +11,10 @@ const UpdatedFooter = lazy(
 );
 
 const HowItWorks = () => {
+  const root = useRef(null);
   return (
-    <section className="bg-landing-light-bg text-landing-text font-landing-body">
+    <section ref={root} className="bg-landing-light-bg text-landing-text font-landing-body">
+      <AutoRiseHeadings rootRef={root} />
       <SEO pageName="howItWorks" />
       <UpdatedNavbar />
       <Hero />
