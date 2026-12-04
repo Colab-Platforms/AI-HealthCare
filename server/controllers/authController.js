@@ -453,8 +453,7 @@ exports.requestRegistrationOtp = async (req, res) => {
 
     // Send email
     const emailService = require('../services/emailService');
-    // const sent = await emailService.sendVerificationCode(email, name || 'User', code);
-    const sent = await emailService.sendVerificationCode(email || 'User', code);
+    const sent = await emailService.sendVerificationCode(email, name || 'User', code);
     if (!sent?.success) return emailSendFailed(res);
 
     res.json({ success: true, message: 'Verification code sent' });
@@ -641,14 +640,14 @@ exports.verifyPhone = async (req, res) => {
 
 exports.register = async (req, res) => {
   try {
-    const { phone, password, role, profile, nutritionGoal, otp, device_id } = req.body;
+    const { name, phone, password, role, profile, nutritionGoal, otp, device_id } = req.body;
     const email = req.body.email?.toLowerCase().trim();
     const state = (req.body.state ?? profile?.state ?? req.body.foodPreferences?.state ?? '')
       .toString().trim() || null;
 
     // Validate required fields
-    if (!email || !password ) {
-      return res.status(400).json({ message: 'email, and password are required' });
+    if (!name || !email || !password ) {
+      return res.status(400).json({ message: 'Name, email, and password are required' });
     }
 
     // The "I agree to Take Health's Privacy Policy and Terms of Service"
@@ -728,6 +727,7 @@ exports.register = async (req, res) => {
         wouldResolveTo: getIncomingDeviceId(req),
       });
       user = await User.create({
+        name,
         email,
         phone,
         password,
@@ -863,7 +863,7 @@ exports.register = async (req, res) => {
 
     res.status(201).json({
       _id: user._id,
-      // name: user.name,
+      name: user.name,
       email: user.email,
       phone: user.phone,
       role: user.role,
