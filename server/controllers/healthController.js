@@ -58,12 +58,42 @@ const isOwnReport = (report) => !report?.owner?.verdict || report.owner.verdict 
 
 // Pure name / age / gender check on what the analysis already extracted: no AI
 // call, ~0.01 ms. A user who already said "mine" on a re-analysis keeps it.
+// Never throws: a failed check must not fail the upload; then the user is asked.
 async function decideOwner(userDoc, report) {
   if (report.owner?.decidedBy === 'user') return report.owner;
-  const hp = await require('../models/HealthProfile')
-    .findOne({ user: userDoc._id }).select('basic.dateOfBirth basic.age basic.gender').lean();
-  const { verdict, reasons } = reportOwnership(report, { userName: userDoc.name, hp });
-  return { verdict, reasons, decidedBy: 'auto', decidedAt: new Date() };
+  try {
+    const hp = await require('../modules/health-profile/models/HealthProfile')
+      .findOne({ user: userDoc._id }).select('basic.dateOfBirth basic.age basic.gender').lean();
+    const { verdict, reasons } = reportOwnership(report, { userName: userDoc.name, hp });
+    return { verdict, reasons, decidedBy: 'auto', decidedAt: new Date() };
+  } catch (err) {
+    console.error(`[BG] owner check failed for report ${report._id}: ${err.message}`);
+    return { verdict: 'needs_confirmation', reasons: ['check_failed'], decidedBy: 'auto', decidedAt: new Date() };
+  }
+}
+
+// "Has a doctor told you that you have diabetes?" questions for this own report
+// (labProfileSuggestions). Run after labFindings is rebuilt. Keeps answers
+// already given (re-analysis); a key the user said "no" to in the last 180
+// days is not asked again. Never throws.
+async function attachProfileSuggestions(userId, report) {
+  try {
+    const { suggestionsFor, DECLINE_SNOOZE_DAYS } = require('../modules/health-profile/services/labProfileSuggestions');
+    const since = new Date(Date.now() - DECLINE_SNOOZE_DAYS * 86400000);
+    const [hp, declined] = await Promise.all([
+      require('../modules/health-profile/models/HealthProfile').findOne({ user: userId }).select('labFindings conditions').lean(),
+      HealthReport.find({ user: userId, _id: { $ne: report._id }, profileSuggestions: { $elemMatch: { status: 'declined', answeredAt: { $gte: since } } } })
+        .select('profileSuggestions').lean(),
+    ]);
+    if (!hp) return;
+    const declinedKeys = declined.flatMap((r) => r.profileSuggestions.filter((s) => s.status === 'declined').map((s) => s.key));
+    const kept = (report.profileSuggestions || []).filter((s) => s.status !== 'pending');
+    const fresh = suggestionsFor(hp, report._id, { declinedKeys }).filter((s) => !kept.some((k) => k.key === s.key));
+    const next = [...kept, ...fresh.map((s) => ({ ...s, status: 'pending' }))];
+    await HealthReport.updateOne({ _id: report._id }, { $set: { profileSuggestions: next } });
+  } catch (err) {
+    console.error(`[BG] profile suggestions failed for report ${report._id}: ${err.message}`);
+  }
 }
 
 // Score, long-term score and auto-comparison: run for the user's own report,
@@ -267,6 +297,7 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     if (isOwnReport(updatedReport)) {
       await applyOwnReportEffects(userId, updatedReport);
       await rebuildLabFindingsSafe(userId); // out-of-range markers -> HealthProfile.labFindings
+      await attachProfileSuggestions(userId, updatedReport); // "diabetes add karein?" questions
     }
 
     // Email Notification
@@ -560,7 +591,7 @@ exports.getReportById = async (req, res) => {
 exports.getReportStatus = async (req, res) => {
   try {
     const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id })
-      .select('status aiAnalysis.summary reportType createdAt owner');
+      .select('status aiAnalysis.summary reportType createdAt owner profileSuggestions');
     if (!report) return res.status(404).json({ message: 'Report not found' });
 
     // 🔧 AUTO-RECOVER: If report stuck in 'processing' for >10 minutes, mark as failed
@@ -589,6 +620,7 @@ exports.getReportStatus = async (req, res) => {
       reportType: report.reportType,
       summary: report.aiAnalysis?.summary || '',
       owner: report.owner?.verdict || 'self', // 'needs_confirmation' -> app asks "Is this your report?"
+      profileSuggestions: (report.profileSuggestions || []).filter((s) => s.status === 'pending'), // "Has a doctor told you ...?"
       createdAt: report.createdAt
     });
   } catch (error) {
@@ -1011,6 +1043,9 @@ exports.setReportOwner = async (req, res) => {
       await applyOwnReportEffects(userId, report);
     }
     if (owner === 'self' ? !wasOwn : wasOwn) await rebuildLabFindingsSafe(userId);
+    // Questions belong to the user's own report only.
+    if (owner === 'self' && !wasOwn && report.status === 'completed') await attachProfileSuggestions(userId, report);
+    if (owner !== 'self') await HealthReport.updateOne({ _id: report._id }, { $pull: { profileSuggestions: { status: 'pending' } } });
     if (owner !== 'self' && wasOwn) {
       // Undo: comparisons that used this report.
       await HealthReport.updateMany({ user: userId, 'comparison.previousReportId': report._id }, { $unset: { comparison: 1 } });
@@ -1024,6 +1059,61 @@ exports.setReportOwner = async (req, res) => {
   } catch (error) {
     console.error('setReportOwner failed:', error.message);
     res.status(500).json({ success: false, message: 'Could not update report owner' });
+  }
+};
+
+/**
+ * POST /reports/:id/profile-suggestions/:key  { answer: 'yes' | 'no', option? }
+ * The user's answer to "Has a doctor told you that you have diabetes?" (4 Dec).
+ * "yes" adds the picked condition to HealthProfile (ProfileWriteService,
+ * source 'report'); "no" adds nothing and the same key is not asked for 180 days.
+ * Answered once: a second answer gets 409.
+ */
+exports.answerProfileSuggestion = async (req, res) => {
+  try {
+    const { answer, option } = req.body || {};
+    if (!['yes', 'no'].includes(answer)) {
+      return res.status(400).json({ success: false, code: 'INVALID_ANSWER', message: "answer must be 'yes' or 'no'" });
+    }
+    const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id }).select('profileSuggestions owner').lean();
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
+    const s = (report.profileSuggestions || []).find((x) => x.key === req.params.key);
+    if (!s) return res.status(404).json({ success: false, code: 'SUGGESTION_NOT_FOUND', message: 'No such question on this report' });
+    if (s.status !== 'pending') return res.status(409).json({ success: false, code: 'ALREADY_ANSWERED', message: 'Already answered', suggestion: s });
+
+    let picked;
+    if (answer === 'yes') {
+      picked = option || (s.options || [])[0];
+      if (!(s.options || []).includes(picked)) {
+        return res.status(400).json({ success: false, code: 'INVALID_OPTION', message: `option must be one of: ${(s.options || []).join(', ')}` });
+      }
+    }
+    // Claim the question first (pending -> answered) so two taps never add twice.
+    const claimed = await HealthReport.updateOne(
+      { _id: report._id, profileSuggestions: { $elemMatch: { key: s.key, status: 'pending' } } },
+      { $set: { 'profileSuggestions.$.status': answer === 'yes' ? 'added' : 'declined', 'profileSuggestions.$.answer': picked, 'profileSuggestions.$.answeredAt': new Date() } },
+    );
+    if (!claimed.modifiedCount) return res.status(409).json({ success: false, code: 'ALREADY_ANSWERED', message: 'Already answered' });
+
+    if (answer === 'yes') {
+      try {
+        await require('../modules/health-profile/services/profileWriteService')
+          .addItem(req.user._id, 'conditions', { name: picked, status: 'active' }, { source: 'report', verified: true });
+      } catch (err) {
+        // Put the question back so the user can try again.
+        await HealthReport.updateOne(
+          { _id: report._id, 'profileSuggestions.key': s.key },
+          { $set: { 'profileSuggestions.$.status': 'pending' }, $unset: { 'profileSuggestions.$.answer': 1, 'profileSuggestions.$.answeredAt': 1 } },
+        );
+        throw err;
+      }
+    }
+    cache.delete(`reports:${req.user._id}`);
+    const fresh = await HealthReport.findById(report._id).select('profileSuggestions').lean();
+    res.json({ success: true, suggestion: fresh.profileSuggestions.find((x) => x.key === s.key) });
+  } catch (error) {
+    console.error('answerProfileSuggestion failed:', error.message);
+    res.status(error.status === 400 ? 400 : 500).json({ success: false, message: error.status === 400 ? error.message : 'Could not save your answer' });
   }
 };
 
@@ -1461,3 +1551,6 @@ exports.getReportFileUrl = async (req, res) => {
   }
 };
 
+
+// For tests: the background analysis, with the AI call stubbed by the test.
+exports._processReportInternal = processReportInternal;

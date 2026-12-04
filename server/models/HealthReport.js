@@ -11,6 +11,21 @@ const healthReportSchema = new mongoose.Schema({
   patientName: { type: String, description: 'Patient name extracted from report for validation' },
   patientAge: { type: Number, description: 'Patient age extracted from report' },
   patientGender: { type: String, description: 'Patient gender extracted from report' },
+  // "Has a doctor told you that you have diabetes?" (4 Dec): asked when this
+  // own report shows an out-of-range value with no matching condition in the
+  // profile. Only a "yes" adds the condition (labProfileSuggestions.js).
+  profileSuggestions: [new mongoose.Schema({
+    key: { type: String, required: true },          // condition key, e.g. 'diabetes'
+    group: String,                                  // lab group, e.g. 'sugar'
+    marker: String,
+    value: Number,
+    unit: String,
+    options: [String],                              // what the user may pick ("Type 2 Diabetes", "Prediabetes")
+    question: { english: String, hinglish: String },
+    status: { type: String, enum: ['pending', 'added', 'declined'], default: 'pending' },
+    answer: String,                                 // the option picked on "yes"
+    answeredAt: Date,
+  }, { _id: false })],
   // Whose report (3 Dec). Missing on old reports = treated as the user's own.
   // Only 'self' changes the user's score, comparison, supplements, diet plan.
   owner: {

@@ -31,7 +31,8 @@ const {
   getAlcoholAnalytics,
   getHealthTrends,
   getReportFileUrl,
-  setReportOwner
+  setReportOwner,
+  answerProfileSuggestion
 } =require('../controllers/healthController');
 const { protect } = require('../middleware/auth');
 const upload = require('../middleware/upload');
@@ -58,6 +59,7 @@ router.get('/reports/:id', protect, apiLimiter, getReportById);
 router.post('/reports/:id/reanalyze', protect, requireHealthConsent, aiLimiter, reanalyzeReport);
 router.delete('/reports/:id', protect, deleteReport);
 router.patch('/reports/:id/owner', protect, apiLimiter, setReportOwner); // "Is this your report?" answer
+router.post('/reports/:id/profile-suggestions/:key', protect, apiLimiter, answerProfileSuggestion); // "Has a doctor told you ...?" answer
 router.get('/reports/:id/compare', protect, compareWithPrevious);
 router.post('/reports/:id/chat', protect, requireHealthConsent, aiLimiter, chatAboutReport);
 router.post('/ai-chat', protect, requireHealthConsent, aiLimiter, aiChat);
