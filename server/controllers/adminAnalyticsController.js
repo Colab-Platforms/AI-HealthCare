@@ -257,6 +257,9 @@ exports.behaviour = wrap('behaviour', async () => {
     totalUsers,
     activeIn30,
     usedOncePct: pct(usedOnce, activeIn30),
+    // Data-quality and reach numbers shown as plain percentages
+    incompletePct: pct(incompleteProfile, totalUsers),
+    inactivePct: pct(Math.max(totalUsers - activeIn30, 0), totalUsers),
     groups,
     // Groups are based on app usage and what users told us; never on health conditions.
     note: 'Groups use app activity only. Health conditions are never used.',

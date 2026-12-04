@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Users, UserPlus, Zap, Activity, CalendarRange, Repeat, BarChart3 } from "lucide-react";
+import { Users, UserPlus, Zap, Activity, CalendarRange, Repeat, BarChart3, TrendingUp, MoonStar } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useReducedMotion } from "framer-motion";
 import SEO from "../../hooks/useSEO";
@@ -7,10 +7,20 @@ import { adminV1Service } from "../../services/api";
 import { KpiCard, ChartCard, LegendDot, EmptyState } from "../../components/admin/AdminUI";
 import { BRAND, container } from "../../components/admin/adminTheme";
 import { useApi } from "../../components/admin/useApi";
-import { Page, PageHeader, DateRange, LoadingGrid, ErrorState, PrivacyNote } from "../../components/admin/TakeAdminKit";
+import { Page, PageHeader, DateRange, LoadingGrid, ErrorState, PrivacyNote, NumberGuide } from "../../components/admin/TakeAdminKit";
 import { motion } from "framer-motion";
 
 const iso = (d) => d.toISOString().split("T")[0];
+
+// Plain-language explanations, written for the marketing team and Super Admin.
+const GUIDE = [
+  { name: "Growth %", means: "Are more people joining than before?", formula: "(New users this period − new users previous period) ÷ previous × 100", example: "120 joined this month, 100 last month → 20% growth.", good: "positive" },
+  { name: "DAU / WAU / MAU", means: "Different people who did at least one thing in the app on the last day / last 7 days / chosen dates. One person counts once.", example: "Someone who opens the app 10 times today counts as 1.", good: "rising" },
+  { name: "Stickiness", means: "Out of this month's users, how many use the app every day.", formula: "DAU ÷ MAU × 100", example: "150 today ÷ 1,000 this month = 15%.", good: "rising" },
+  { name: "Inactive users", means: "Registered people who did nothing in the chosen dates. Target them with win-back messages.", formula: "Total users − MAU", example: "5,000 − 1,000 = 4,000 inactive.", good: "falling" },
+  { name: "Retention (week N)", means: "Of the people who joined in one week, how many still use the app N weeks later.", formula: "People from that joining week active in week N ÷ people who joined that week × 100", example: "200 joined, 60 active in week 2 → 30%.", good: "levels off instead of falling to zero" },
+  { name: "Churn", means: "The opposite of retention: people who stopped using the app.", formula: "100 − retention %", example: "Week 3 retention 25% → churn 75%.", good: "falling" },
+];
 const shortDate = (s) => new Date(s).toLocaleDateString(undefined, { day: "2-digit", month: "short" });
 
 function Tip({ active, payload, label }) {
@@ -129,7 +139,7 @@ export default function TakeAdminDashboard() {
         <ErrorState message={platform.error} onRetry={platform.reload} />
       ) : (
         <>
-          <motion.div variants={container} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          <motion.div variants={container} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <KpiCard label="Total registered users" value={k.totalUsers} icon={Users} tone="blue" subtitle="Excludes admin accounts" />
             <KpiCard
               label="New registrations"
@@ -139,10 +149,18 @@ export default function TakeAdminDashboard() {
               trend={k.newUserGrowthPct ?? undefined}
               subtitle="vs. the previous period of the same length"
             />
+            <KpiCard
+              label="Growth %"
+              value={k.newUserGrowthPct == null ? "–" : `${k.newUserGrowthPct}%`}
+              icon={TrendingUp}
+              tone={k.newUserGrowthPct < 0 ? "error" : "teal"}
+              subtitle={k.newUserGrowthPct == null ? "No sign-ups in the previous period to compare" : "More (or fewer) sign-ups than the period before"}
+            />
             <KpiCard label="Daily active users" value={k.dau} icon={Zap} tone="mint" subtitle="On the last day of the range" />
             <KpiCard label="Weekly active users" value={k.wau} icon={Activity} tone="info" subtitle="Last 7 days of the range" />
             <KpiCard label="Monthly active users" value={k.mau} icon={CalendarRange} tone="blue" subtitle="Active in the selected period" />
             <KpiCard label="Stickiness (DAU ÷ MAU)" value={`${k.stickinessPct}%`} icon={Repeat} tone="amber" subtitle="How often active users come back" />
+            <KpiCard label="Inactive users" value={k.inactiveInPeriod} icon={MoonStar} tone="info" subtitle="Total users − MAU · win-back target" />
           </motion.div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -162,9 +180,17 @@ export default function TakeAdminDashboard() {
         ) : retention.error ? (
           <ErrorState message={retention.error} onRetry={retention.reload} />
         ) : (
-          <RetentionHeatmap cohorts={retention.data.cohorts} />
+          <>
+            <RetentionHeatmap cohorts={retention.data.cohorts} />
+            <p className="text-xs text-tk-muted mt-3">
+              Read a row left to right: e.g. 30% in Wk 2 means 30 of every 100 people who joined that week were still active two weeks later.
+              Churn (people who left) = 100 − that number.
+            </p>
+          </>
         )}
       </ChartCard>
+
+      <NumberGuide items={GUIDE} note="Staff accounts (Admin, Tech Admin, Super Admin) are never counted. Groups under 10 people are hidden for privacy." />
     </Page>
   );
 }

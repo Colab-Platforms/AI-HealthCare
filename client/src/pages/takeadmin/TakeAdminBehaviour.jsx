@@ -5,7 +5,17 @@ import { adminV1Service } from "../../services/api";
 import { TONES, riseIn, container, inView } from "../../components/admin/adminTheme";
 import { AnimatedNumber } from "../../components/admin/AdminUI";
 import { useApi } from "../../components/admin/useApi";
-import { Page, PageHeader, LoadingGrid, ErrorState, PrivacyNote, HiddenValue } from "../../components/admin/TakeAdminKit";
+import { Page, PageHeader, LoadingGrid, ErrorState, PrivacyNote, HiddenValue, NumberGuide } from "../../components/admin/TakeAdminKit";
+
+const GUIDE = [
+  { name: "New users", means: "Joined in the last 7 days.", good: "welcome them and check they finished set-up" },
+  { name: "Highly active", means: "Used the app on 5 or more of the last 7 days. Your fans.", good: "ask for app-store reviews" },
+  { name: "Used once", means: "Active on only 1 day in the last 30 days.", formula: "Used once ÷ active in last 30 days × 100", good: "falling" },
+  { name: "At risk", means: "Was regular (3+ active days in 30) but quiet for 10+ days. Send a gentle reminder before they leave.", good: "falling" },
+  { name: "Inactive", means: "No activity at all in the last 30 days.", formula: "Total users − active in last 30 days", good: "falling" },
+  { name: "Meal trackers", means: "16+ food actions in the last 30 days. Good audience for diet plans." },
+  { name: "Incomplete profile", means: "State or diet type is missing, so regional numbers and food advice are weaker.", formula: "Users missing state or diet type ÷ total users × 100", example: "1,500 of 5,000 = 30%.", good: "falling" },
+];
 
 const META = {
   new: { icon: Sparkles, tone: "blue" },
@@ -85,7 +95,20 @@ export default function TakeAdminBehaviour() {
               );
             })}
           </motion.div>
-          <p className="text-xs text-tk-muted">{data.note}</p>
+          <motion.div variants={container} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[
+              { l: "Total users", v: data.totalUsers.toLocaleString(), s: "Staff not counted" },
+              { l: "Inactive share", v: `${data.inactivePct ?? 0}%`, s: "No activity in 30 days ÷ total users" },
+              { l: "Incomplete profiles", v: `${data.incompletePct ?? 0}%`, s: "Missing state or diet type ÷ total users" },
+            ].map((x) => (
+              <motion.div key={x.l} variants={riseIn} {...inView} className="bg-tk-card rounded-2xl border border-tk-line p-5">
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-tk-muted">{x.l}</p>
+                <p className="mt-1 text-3xl font-extrabold tracking-tight text-tk-ink">{x.v}</p>
+                <p className="text-xs text-tk-muted mt-1">{x.s}</p>
+              </motion.div>
+            ))}
+          </motion.div>
+          <NumberGuide title="What does each group mean?" items={GUIDE} note={data.note} />
         </>
       )}
     </Page>

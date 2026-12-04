@@ -7,7 +7,7 @@ import { adminV1Service } from "../../services/api";
 import { KpiCard, ChartCard, EmptyState } from "../../components/admin/AdminUI";
 import { CHART_COLORS, BRAND, container, riseIn, inView } from "../../components/admin/adminTheme";
 import { useApi } from "../../components/admin/useApi";
-import { Page, PageHeader, DateRange, LoadingGrid, ErrorState, PrivacyNote } from "../../components/admin/TakeAdminKit";
+import { Page, PageHeader, DateRange, LoadingGrid, ErrorState, PrivacyNote, NumberGuide } from "../../components/admin/TakeAdminKit";
 
 const iso = (d) => d.toISOString().split("T")[0];
 
@@ -161,6 +161,14 @@ export default function TakeAdminRegional() {
               <p className="mt-4 text-xs text-tk-muted">These are not stored per state in the database today, so nothing is estimated or made up here.</p>
             </ChartCard>
           </div>
+          <NumberGuide
+            items={[
+              { name: "Coverage %", means: "How many users told us their state. Low coverage means the charts show only part of the picture.", formula: "Users with a state filled in ÷ total users × 100", example: "3,500 of 5,000 = 70%.", good: "rising" },
+              { name: "States and cities", means: "Where our users are. Use a fast-growing state or city to plan local content and meal ideas.", good: "new places appearing" },
+              { name: "Diet type", means: "The share of users by diet (veg, non-veg, vegan…). Use it to pick the right food in messages." },
+              { name: "10-user rule", means: "A state or city with fewer than 10 users is hidden or merged into “Other (small groups)” so nobody can be singled out." },
+            ]}
+          />
         </>
       )}
     </Page>

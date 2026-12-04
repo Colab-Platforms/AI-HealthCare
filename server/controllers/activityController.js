@@ -244,15 +244,18 @@ exports.getActivityStats = async (req, res) => {
     }
     console.log(`Timeline DEBUG: Returned ${timelineStats.length} days | ActivePoints=${rawTimelineStats.length}`);
 
-    // Hourly Visit Time Analytics (Peak Hours)
+    // Hourly Visit Time Analytics (Peak Hours), in India time (IST) so the marketing team
+    // can read the busy hour directly. `count` = app actions, `users` = different people.
     const hourlyStats = await ActivityLog.aggregate([
       { $match: filter },
       {
         $group: {
-          _id: { $hour: "$timestamp" },
-          count: { $sum: 1 }
+          _id: { $hour: { date: "$timestamp", timezone: "Asia/Kolkata" } },
+          count: { $sum: 1 },
+          people: { $addToSet: "$user" }
         }
       },
+      { $project: { count: 1, users: { $size: "$people" } } },
       { $sort: { _id: 1 } }
     ]);
 
@@ -263,6 +266,7 @@ exports.getActivityStats = async (req, res) => {
       completeHourlyStats.push({
         hour: `${hour.toString().padStart(2, '0')}:00`,
         count: found ? found.count : 0,
+        users: found ? found.users : 0,
         hourNum: hour
       });
     }

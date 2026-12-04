@@ -80,6 +80,7 @@ export const ADMIN_NAV_GROUPS = [
       { path: "/admin/subscriptions", icon: CreditCard, label: "Subscriptions" },
       { path: "/admin/shop", icon: ShoppingBag, label: "Shop" },
       { path: "/admin/app-version", icon: Smartphone, label: "App Version" },
+      { path: "/admin/requests", icon: ClipboardList, label: "My Requests" },
     ],
   },
   {
@@ -99,6 +100,7 @@ export const SUPER_ADMIN_NAV_GROUPS = [
     title: "Control",
     items: [
       { path: "/super-admin", icon: Crown, label: "Dashboard", exact: true },
+      { path: "/super-admin/approvals", icon: Gavel, label: "Approval Center" },
       { path: "/super-admin/admins", icon: UserCog, label: "Admins & Roles" },
       { path: "/super-admin/audit", icon: History, label: "Audit Logs" },
     ],
@@ -138,6 +140,7 @@ export const TAKE_ADMIN_NAV_GROUPS = [
       { path: "/tech-admin/reports", icon: FileText, label: "Medical Records & Reports" },
       { path: "/tech-admin/food", icon: Utensils, label: "Nutrition / Food Database" },
       { path: "/tech-admin/activity", icon: Activity, label: "User Intelligence" },
+      { path: "/tech-admin/requests", icon: ClipboardList, label: "My Requests" },
     ],
   },
   {
