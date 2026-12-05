@@ -62,7 +62,7 @@ const EXPLAINERS = {
   cacheSavings:   "Money saved because cached tokens cost $0.30/M instead of $3.00/M (Sonnet). Savings = cacheReadTokens × ($3.00 − $0.30) ÷ 1,000,000.",
   avgLatency:     "Average wall-clock time from when we call Anthropic to when the full response arrives. Includes network + Claude processing time.",
   errorRate:      "% of API calls that returned an error (timeout, model unavailable, invalid file, etc.).",
-  uniqueUsers:    "Count of distinct user accounts that triggered at least one Claude API call in this period.",
+  uniqueUsers:    "Count of distinct user accounts that triggered at least one Claude API call in this period. AI cost per user = total AI cost ÷ unique users (e.g. $180 ÷ 900 = $0.20).",
   budget:         "Monthly spend vs your configured budget (MONTHLY_AI_BUDGET_USD env var, default $100). Projected = (spent ÷ days elapsed) × days in month.",
 };
 
@@ -341,7 +341,7 @@ export default function AdminAIUsage() {
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard icon={Users} color="indigo" label="Unique Users" tip={EXPLAINERS.uniqueUsers}
           value={fmt.num(s.uniqueUserCount)}
-          sub="Users who used AI" />
+          sub={s.uniqueUserCount > 0 ? `${fmt.usd2(s.totalCostUsd / s.uniqueUserCount)} AI cost per user` : "Users who used AI"} />
         <StatCard icon={CheckCircle} color="green" label="Successful Calls"
           value={fmt.num(s.successCalls)}
           sub={`${fmt.num(s.errorCalls)} failed`} />

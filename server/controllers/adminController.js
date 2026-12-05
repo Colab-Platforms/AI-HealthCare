@@ -50,7 +50,8 @@ exports.getAllUsers = async (req, res) => {
     if (search) {
       filter.$or = [
         { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { email: { $regex: search, $options: 'i' } },
+        { phone: { $regex: String(search).replace(/[^\d+]/g, '') || '^$', $options: 'i' } }
       ];
     }
 
@@ -137,7 +138,7 @@ exports.updateUserStatus = async (req, res) => {
 exports.updateUserRole = async (req, res) => {
   try {
     const { role } = req.body;
-    if (!['user', 'admin', 'superadmin', 'patient', 'client', 'doctor'].includes(role)) {
+    if (!['user', 'admin', 'takeadmin', 'superadmin', 'patient', 'client', 'doctor'].includes(role)) {
       return res.status(400).json({ message: 'Invalid role' });
     }
 
@@ -630,8 +631,18 @@ exports.getAllCachedFoods = async (req, res) => {
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
 
-    const total = await QuickFoodCheck.countDocuments(filter);
-    res.json({ foods, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+    const [total, allFoods, withMicronutrients] = await Promise.all([
+      QuickFoodCheck.countDocuments(filter),
+      QuickFoodCheck.estimatedDocumentCount(),
+      QuickFoodCheck.countDocuments({ 'micronutrients.0': { $exists: true } }),
+    ]);
+    // Completeness % = foods with micronutrients filled in ÷ all foods × 100
+    const completeness = {
+      allFoods,
+      withMicronutrients,
+      pct: allFoods > 0 ? Math.round((withMicronutrients / allFoods) * 100) : 0,
+    };
+    res.json({ foods, total, page: parseInt(page), pages: Math.ceil(total / limit), completeness });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

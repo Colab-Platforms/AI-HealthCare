@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { Mail, Phone, Facebook, Twitter, Instagram, Youtube } from "lucide-react";
+import { Mail, Phone, Facebook, Twitter, Instagram, Youtube, Linkedin } from "lucide-react";
 
 const UpdatedFooter = () => {
   const [email, setEmail] = useState("");
@@ -182,13 +182,22 @@ const UpdatedFooter = () => {
                 <Twitter className="w-3.5 h-3.5" />
               </a>
               <a
-                href="https://www.instagram.com/takehealth_"
+                href="https://www.instagram.com/takehealth_/"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full border border-white/20 flex items-center justify-center text-white/70 hover:text-white hover:border-white transition-all"
                 aria-label="Instagram"
               >
                 <Instagram className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://www.linkedin.com/company/take-ltd/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-8 h-8 rounded-full border border-white/20 flex items-center justify-center text-white/70 hover:text-white hover:border-white transition-all"
+                aria-label="LinkedIn"
+              >
+                <Linkedin className="w-3.5 h-3.5" />
               </a>
               <a
                 href="https://www.youtube.com/@Takehealth21"

@@ -17,22 +17,23 @@ export default function SmoothScrollLayout({ children }) {
   const lenisRef = useRef(null);
 
   useEffect(() => {
+    // Visitors who ask their device for less motion get normal scrolling.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+
     const lenis = new Lenis({
-      // How long (in seconds) the momentum scroll takes to settle
-      duration: 1.2,
-
-      // Exponential ease-out — fast start, slow stop (bevel.health feel)
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-
+      // lerp gives an even, frame-rate independent glide (smoother than a fixed duration
+      // on 120Hz screens such as MacBook ProMotion and newer iPhones/Androids)
+      lerp: 0.1,
       orientation: "vertical",
       gestureOrientation: "vertical",
       smoothWheel: true,
-
-      // How fast the wheel scrolls (1 = default speed)
       wheelMultiplier: 1,
-
-      // Slightly faster on touch (mobile swipe)
-      touchMultiplier: 2,
+      // Phones and tablets keep their own native momentum scrolling, which feels right on
+      // iOS and Android; Lenis only smooths mouse wheels and trackpads.
+      syncTouch: false,
+      touchMultiplier: 1,
+      // In-page links such as #faq glide to their section, leaving room for the header.
+      anchors: { offset: -90 },
     });
 
     lenisRef.current = lenis;

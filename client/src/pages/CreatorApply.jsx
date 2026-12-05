@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import AutoRiseHeadings from "../components/AutoRiseHeadings";
 import { Link } from "react-router-dom";
 import SEO from "../hooks/useSEO";
 import { creatorService } from "../services/api";
@@ -75,6 +76,7 @@ const YesNoToggle = ({ value, onChange, containerRef }) => (
 );
 
 export default function CreatorApply() {
+  const pageRef = useRef(null);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -254,7 +256,8 @@ export default function CreatorApply() {
   }
 
   return (
-    <div className="min-h-screen bg-white">
+    <div ref={pageRef} className="min-h-screen bg-white">
+      <AutoRiseHeadings rootRef={pageRef} />
       <SEO pageName="creator" />
       {/* Hero */}
       <div

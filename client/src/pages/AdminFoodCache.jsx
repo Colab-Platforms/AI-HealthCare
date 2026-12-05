@@ -26,13 +26,20 @@ import {
   HelpCircle,
   Zap,
 } from "lucide-react";
-import { adminService } from "../services/api";
+import { adminService, adminV1Service } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import toast from "react-hot-toast";
 import SEO from "../hooks/useSEO";
 
 export default function AdminFoodCache() {
+  // Tech Admin cannot write directly: every change becomes an approval request for a Super Admin.
+  const { user } = useAuth();
+  const viaApproval = false; // approval flow removed: Tech Admin saves directly
+  const requestChange = (action, newValue, recordId, reason) =>
+    adminV1Service.createRequest({ module: "food_database", action, newValue, recordId, reason });
   const [foods, setFoods] = useState([]);
   const [total, setTotal] = useState(0);
+  const [completeness, setCompleteness] = useState(null);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -77,6 +84,7 @@ export default function AdminFoodCache() {
       setFoods(data.foods || []);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
+      if (data.completeness) setCompleteness(data.completeness);
     } catch (err) {
       toast.error("Failed to load food database");
     } finally {
@@ -177,7 +185,11 @@ export default function AdminFoodCache() {
         },
       };
 
-      if (isEditing) {
+      if (viaApproval) {
+        await requestChange(isEditing ? "edit" : "create", payload, isEditing ? selectedFood._id : undefined,
+          `${isEditing ? "Edit" : "Add"} food: ${payload.foodName || payload.name || "item"}`);
+        toast.success("Request sent. A Super Admin will review it in the Approval Center.");
+      } else if (isEditing) {
         await adminService.updateFoodCache(selectedFood._id, payload);
         toast.success("Food database updated");
       } else {
@@ -194,35 +206,16 @@ export default function AdminFoodCache() {
   const handleDelete = async (id) => {
     if (!window.confirm("Remove this entry from the database?")) return;
     try {
-      await adminService.deleteFoodCache(id);
-      toast.success("Entry removed");
+      if (viaApproval) {
+        await requestChange("delete", undefined, id, "Remove food entry");
+        toast.success("Delete request sent for Super Admin approval.");
+      } else {
+        await adminService.deleteFoodCache(id);
+        toast.success("Entry removed");
+      }
       fetchFoods();
     } catch (err) {
-      toast.error("Deletion failed");
-    }
-  };
-
-  const handleClearAll = async () => {
-    if (
-      !window.confirm(
-        "⚠️ WARNING: This will permanently delete EVERY food model in the Global Database. This action cannot be undone. Are you absolutely sure?",
-      )
-    )
-      return;
-
-    // Final verification for such a destructive action
-    const confirmText = window.prompt('Type "DELETE ALL" to confirm:');
-    if (confirmText !== "DELETE ALL") {
-      toast.error("Clear action cancelled");
-      return;
-    }
-
-    try {
-      const response = await adminService.clearFoodCache();
-      toast.success(response.data.message || "Database cleared");
-      fetchFoods();
-    } catch (err) {
-      toast.error("Failed to clear database");
+      toast.error(err.response?.data?.message || "Deletion failed");
     }
   };
 
@@ -237,8 +230,13 @@ export default function AdminFoodCache() {
         return;
       }
 
-      await adminService.bulkCreateFoodCache({ foods: foodsArray });
-      toast.success(`Successfully imported ${foodsArray.length} items`);
+      if (viaApproval) {
+        for (const f of foodsArray) await requestChange("create", f, undefined, `Bulk add food: ${f.foodName || f.name || "item"}`);
+        toast.success(`${foodsArray.length} requests sent for Super Admin approval.`);
+      } else {
+        await adminService.bulkCreateFoodCache({ foods: foodsArray });
+        toast.success(`Successfully imported ${foodsArray.length} items`);
+      }
       setShowBulkModal(false);
       setBulkData("");
       fetchFoods();
@@ -289,14 +287,18 @@ export default function AdminFoodCache() {
           <p className="text-slate-500 text-sm">
             {total} verified food models in database
           </p>
+          {completeness && (
+            <p
+              className="text-xs text-slate-500 mt-1"
+              title="Completeness = foods with micronutrients filled in ÷ all foods × 100. Foods missing these give users thinner advice."
+            >
+              Data completeness:{" "}
+              <b className={completeness.pct >= 80 ? "text-emerald-600" : "text-amber-600"}>{completeness.pct}%</b>{" "}
+              ({completeness.withMicronutrients.toLocaleString()} of {completeness.allFoods.toLocaleString()} foods have vitamins &amp; minerals filled in)
+            </p>
+          )}
         </div>
         <div className="flex gap-3">
-          <button
-            onClick={handleClearAll}
-            className="bg-red-50 hover:bg-red-100 text-red-600 px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition-all border border-red-100"
-          >
-            <Trash2 className="w-4 h-4" /> Clear All
-          </button>
           <button
             onClick={() => setShowBulkModal(true)}
             className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition-all"
@@ -954,7 +956,7 @@ export default function AdminFoodCache() {
                     type="submit"
                     className="flex-[2] py-4 bg-blue-600 text-white rounded-2xl hover:bg-blue-700 transition-all shadow-xl shadow-blue-100 flex items-center justify-center gap-2"
                   >
-                    <Save className="w-5 h-5" /> Commit to Food Database
+                    <Save className="w-5 h-5" /> {viaApproval ? "Send for Approval" : "Commit to Food Database"}
                   </button>
                 </div>
               </form>

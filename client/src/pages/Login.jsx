@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import SEO from "../hooks/useSEO";
 import { useAuth } from "../context/AuthContext";
@@ -11,79 +12,79 @@ const APK_URL = "https://github.com/patilabhiraj/take-health-download/releases/d
 
 function ApkBanner() {
   const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
 
   return (
-    <div className="w-full mb-5 rounded-2xl overflow-hidden border border-emerald-100"
-      style={{ background: "linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)" }}>
-
-      {/* Header row — always visible */}
+    <div className="w-full mb-5 rounded-2xl overflow-hidden border border-white/15 bg-white/[0.06] backdrop-blur-xl">
       <button
-        onClick={() => setOpen(p => !p)}
-        className="w-full flex items-center justify-between px-4 py-3 gap-3 text-left"
+        onClick={() => setOpen((p) => !p)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between px-4 py-3 gap-3 text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-[#4B81FF]/30"
       >
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ background: "rgba(5,150,105,0.12)" }}>
-            <Smartphone className="w-4 h-4 text-emerald-600" />
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 bg-[#4B81FF]/20">
+            <Smartphone className="w-4 h-4 text-[#9DBBFF]" />
           </div>
           <div>
-            <p className="text-[12px] font-black text-emerald-800 tracking-tight leading-tight">Android App Available</p>
-            <p className="text-[10px] text-emerald-600 font-semibold leading-tight">Beta APK • Play Store coming soon</p>
+            <p className="text-[13px] font-extrabold text-white tracking-tight leading-tight">Android App Available</p>
+            <p className="text-[11px] text-white/70 font-medium leading-tight">Beta APK • Play Store coming soon</p>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">
-            {open ? "Hide" : "How to Install"}
-          </span>
-          <ChevronDown className={`w-4 h-4 text-emerald-500 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+          <span className="text-[10px] font-extrabold text-[#9DBBFF] uppercase tracking-widest">{open ? "Hide" : "How to Install"}</span>
+          <ChevronDown className={`w-4 h-4 text-[#9DBBFF] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
         </div>
       </button>
 
-      {/* Expandable instructions */}
-      {open && (
-        <div className="px-4 pb-4 space-y-3">
-          {/* Warning note */}
-          <div className="flex items-start gap-2.5 rounded-xl p-3"
-            style={{ background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.2)" }}>
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-500 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[11px] font-black text-amber-700 leading-tight">Android may show a security warning</p>
-              <p className="text-[10px] text-amber-600 leading-relaxed mt-0.5">
-                This is normal for apps not yet on the Play Store. We are waiting for our DUNS number to publish on Google Play. The app is 100% official and safe.
-              </p>
-            </div>
-          </div>
-
-          {/* Steps */}
-          <div className="space-y-2">
-            {[
-              "Tap the Download button below",
-              'Open the downloaded APK file from your notifications or Downloads folder',
-              'If prompted, tap "Install anyway" — or go to Settings → Security → enable "Install unknown apps"',
-              "App installs in seconds. Login with your account.",
-            ].map((step, i) => (
-              <div key={i} className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-                  style={{ background: "rgba(5,150,105,0.12)" }}>
-                  <span className="text-[10px] font-black text-emerald-700">{i + 1}</span>
-                </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed font-medium">{step}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Download button */}
-          <a
-            href={APK_URL}
-            className="flex items-center justify-center gap-2 w-full py-3 rounded-xl text-white text-sm font-black tracking-wide transition-all active:scale-[0.98]"
-            style={{ background: "linear-gradient(135deg, #059669, #10b981)", boxShadow: "0 4px 16px rgba(5,150,105,0.3)" }}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={reduce ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
           >
-            <Download className="w-4 h-4" />
-            Download take.health APK
-          </a>
-          <p className="text-center text-[9px] text-slate-400 font-medium">v1.0.0 Beta • Android 8.0+</p>
-        </div>
-      )}
+            <div className="px-4 pb-4 space-y-3">
+              <div className="flex items-start gap-2.5 rounded-xl p-3 bg-[#F5C24C]/10 border border-[#F5C24C]/25">
+                <AlertTriangle className="w-3.5 h-3.5 text-[#F5C24C] flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[11px] font-extrabold text-[#F5C24C] leading-tight">Android may show a security warning</p>
+                  <p className="text-[11px] text-white/75 leading-relaxed mt-0.5">
+                    This is normal for apps not yet on the Play Store. We are waiting for our DUNS number to publish on Google Play. The app is 100% official and safe.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {[
+                  "Tap the Download button below",
+                  "Open the downloaded APK file from your notifications or Downloads folder",
+                  'If prompted, tap "Install anyway" — or go to Settings → Security → enable "Install unknown apps"',
+                  "App installs in seconds. Login with your account.",
+                ].map((step, i) => (
+                  <div key={i} className="flex items-start gap-2.5">
+                    <div className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-[#4B81FF]/25">
+                      <span className="text-[10px] font-extrabold text-[#9DBBFF]">{i + 1}</span>
+                    </div>
+                    <p className="text-[12px] text-white/80 leading-relaxed">{step}</p>
+                  </div>
+                ))}
+              </div>
+
+              <a
+                href={APK_URL}
+                className="flex items-center justify-center gap-2 w-full py-3 rounded-xl text-white text-sm font-bold tracking-wide transition-all active:scale-[0.98]
+                  bg-gradient-to-br from-[#4B81FF] to-[#1B47B9] shadow-[0_10px_26px_-10px_rgba(75,129,255,0.75)] hover:brightness-110"
+              >
+                <Download className="w-4 h-4" />
+                Download take.health APK
+              </a>
+              <p className="text-center text-[10px] text-white/55 font-medium">v1.0.0 Beta • Android 8.0+</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -104,7 +105,9 @@ export default function Login() {
   // own dedicated landing page regardless of what link brought them here.
   const getLoginRedirect = (role) => {
     const from = location.state?.from;
-    if (from && role !== "admin" && role !== "superadmin" && role !== "doctor") return from;
+    if (from && role !== "admin" && role !== "takeadmin" && role !== "superadmin" && role !== "doctor") return from;
+    if (role === "takeadmin") return "/tech-admin";
+    if (role === "superadmin") return "/super-admin";
     return role === "admin" || role === "superadmin"
       ? "/admin"
       : role === "doctor"
@@ -196,121 +199,132 @@ export default function Login() {
     await attemptLogin();
   };
 
+  const reduce = useReducedMotion();
+  const rise = (i) => ({
+    initial: reduce ? false : { opacity: 0, y: 16 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.1 + i * 0.06 },
+  });
+  const inputCls =
+    "w-full h-12 rounded-xl pl-11 pr-4 bg-white/[0.07] border border-white/15 text-white placeholder:text-white/40 text-sm font-medium " +
+    "focus:outline-none focus:border-[#7DA2FF] focus:ring-4 focus:ring-[#4B81FF]/25 transition-all";
+  const labelCls = "block text-[10px] font-extrabold text-white/75 uppercase tracking-[0.16em] mb-1.5 ml-1";
+
   return (
-    <div className="min-h-screen flex items-center justify-center font-sans p-4" style={{ background: "#F2F7F2" }}>
-
+    <div className="tk-auth min-h-screen relative overflow-hidden flex items-center justify-center p-4">
       <SEO pageName="login" />
-      <div className="w-full max-w-md flex flex-col items-center">
-        {/* Centered Logo */}
-        <Link to="/" className="mb-6 hover:scale-105 transition-transform">
-          <img
-            src="/assets/logos/logo-full.png"
-            alt="take.health"
-            className="h-20 w-auto object-contain"
+
+      {!reduce && (
+        <>
+          <motion.div
+            aria-hidden
+            className="pointer-events-none absolute -top-32 -left-24 w-[460px] h-[460px] rounded-full bg-[#4B81FF]/30 blur-[110px]"
+            animate={{ x: [0, 60, -20, 0], y: [0, 40, 70, 0] }}
+            transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
           />
-        </Link>
+          <motion.div
+            aria-hidden
+            className="pointer-events-none absolute -bottom-40 -right-24 w-[520px] h-[520px] rounded-full bg-[#1B47B9]/45 blur-[120px]"
+            animate={{ x: [0, -70, 30, 0], y: [0, -50, -20, 0] }}
+            transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }}
+          />
+        </>
+      )}
 
-        <ApkBanner />
+      <div className="relative w-full max-w-md flex flex-col items-center">
+        <motion.div {...rise(0)}>
+          <Link to="/" className="mb-6 block hover:scale-105 transition-transform">
+            <img src="/assets/logos/logo-full.png" alt="take.health" className="h-20 w-auto object-contain brightness-0 invert" />
+          </Link>
+        </motion.div>
 
-        <div className="w-full rounded-3xl p-5 sm:p-6"
-          style={{
-            background: "rgba(255,255,255,0.72)",
-            backdropFilter: "blur(20px) saturate(180%)",
-            WebkitBackdropFilter: "blur(20px) saturate(180%)",
-            border: "1px solid rgba(255,255,255,0.85)",
-            boxShadow: "0 4px 24px rgba(16,185,129,0.06), 0 1px 0 rgba(255,255,255,0.9) inset",
-          }}>
-          <div className="text-left mb-4 shrink-0">
-            <h2 className="text-2xl font-black mb-0 text-[#064e3b] tracking-tight">
-              Welcome Back
-            </h2>
-            <p className="text-gray-400 font-bold uppercase text-[8px] tracking-[0.2em] ml-0.5">
-              Login to your account
-            </p>
-          </div>
+        <motion.div {...rise(1)} className="w-full">
+          <ApkBanner />
+        </motion.div>
 
-          <form onSubmit={handleSubmit} className="space-y-2.5">
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-0.5 ml-1">
-                Email Address
-              </label>
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 28, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}
+          className="w-full rounded-3xl p-6 sm:p-8 border border-white/15 bg-white/[0.07] backdrop-blur-2xl
+            shadow-[0_30px_80px_-20px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)]"
+        >
+          <motion.div {...rise(2)} className="text-left mb-6">
+            <h2 className="text-[28px] font-extrabold text-white tracking-tight leading-tight">Welcome Back</h2>
+            <p className="text-white/75 font-semibold uppercase text-[10px] tracking-[0.2em] mt-1">Login to your account</p>
+          </motion.div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <motion.div {...rise(3)}>
+              <label htmlFor="login-email" className={labelCls}>Email Address</label>
               <div className="relative group">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300 group-focus-within:text-[#064e3b] transition-colors" />
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-white/45 group-focus-within:text-[#9DBBFF] transition-colors" />
                 <input
+                  id="login-email"
                   type="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-white border-2 border-gray-400 rounded-xl py-2.5 pl-11 pr-4 focus:outline-none focus:ring-4 focus:ring-[#064e3b]/10 focus:border-[#064e3b] text-gray-800 font-semibold transition-all placeholder:text-gray-300 text-sm shadow-sm"
+                  className={inputCls}
                   placeholder="name@example.com"
                   required
                 />
               </div>
-            </div>
+            </motion.div>
 
-            <div>
-              <label className="block text-[9px] font-black text-gray-400 uppercase tracking-widest mb-0.5 ml-1">
-                Password
-              </label>
+            <motion.div {...rise(4)}>
+              <label htmlFor="login-password" className={labelCls}>Password</label>
               <div className="relative group">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300 group-focus-within:text-[#064e3b] transition-colors" />
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-white/45 group-focus-within:text-[#9DBBFF] transition-colors" />
                 <input
+                  id="login-password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-white border-2 border-gray-400 rounded-xl py-2.5 pl-11 pr-11 focus:outline-none focus:ring-4 focus:ring-[#064e3b]/10 focus:border-[#064e3b] text-gray-800 font-semibold transition-all placeholder:text-gray-300 text-sm shadow-sm"
+                  className={inputCls + " !pr-12"}
                   placeholder="••••••••"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#064e3b] transition-colors"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center rounded-lg text-white/55 hover:text-white hover:bg-white/10 transition-colors"
                 >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
+                  {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
                 </button>
               </div>
-            </div>
+            </motion.div>
 
-            <div className="flex items-center justify-between px-1 gap-2 pt-1">
-              <label className="flex items-center gap-2 cursor-pointer group">
+            <motion.div {...rise(5)} className="flex items-center justify-between px-1 gap-2">
+              <label className="flex items-center gap-2.5 cursor-pointer group select-none">
                 <div className="relative flex items-center justify-center">
-                  <input
-                    type="checkbox"
-                    className="peer sr-only"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                  />
-                  <div className="w-4 h-4 bg-white border-2 border-gray-300 rounded peer-checked:bg-[#064e3b] peer-checked:border-[#064e3b] transition-all" />
-                  <div className="absolute text-white opacity-0 peer-checked:opacity-100 transition-opacity">
-                    <svg
-                      className="w-2.5 h-2.5 fill-current"
-                      viewBox="0 0 20 20"
-                    >
-                      <path d="M0 11l2-2 5 5L18 3l2 2L7 18z" />
-                    </svg>
-                  </div>
+                  <input type="checkbox" className="peer sr-only" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
+                  <div className="w-[18px] h-[18px] rounded-md border border-white/30 bg-white/10 peer-checked:bg-[#4B81FF] peer-checked:border-[#4B81FF] peer-focus-visible:ring-4 peer-focus-visible:ring-[#4B81FF]/30 transition-all" />
+                  <svg className="absolute w-2.5 h-2.5 fill-white opacity-0 peer-checked:opacity-100 transition-opacity pointer-events-none" viewBox="0 0 20 20">
+                    <path d="M0 11l2-2 5 5L18 3l2 2L7 18z" />
+                  </svg>
                 </div>
-                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest group-hover:text-[#064e3b]">
-                  Remember me
-                </span>
+                <span className="text-[11px] font-bold text-white/80 uppercase tracking-[0.14em] group-hover:text-white transition-colors">Remember me</span>
               </label>
               <Link
                 to="/forgot-password"
-                core="true"
-                className="text-[10px] font-black text-gray-400 hover:text-[#064e3b] transition-colors uppercase tracking-widest whitespace-nowrap"
+                className="text-[11px] font-bold text-[#9DBBFF] hover:text-white transition-colors uppercase tracking-[0.14em] whitespace-nowrap"
               >
                 Forgot Password?
               </Link>
-            </div>
+            </motion.div>
 
-            <button
+            <motion.button
+              {...rise(6)}
+              whileHover={reduce ? undefined : { y: -2 }}
+              whileTap={reduce ? undefined : { scale: 0.985 }}
               type="submit"
               disabled={loading}
-              className="w-full py-4 bg-[#064e3b] text-white font-black uppercase text-xs tracking-[0.2em] rounded-xl hover:bg-[#042f24] hover:shadow-[0_20px_40px_rgba(6,78,59,0.3)] shadow-[0_10px_20px_rgba(6,78,59,0.15)] transition-all flex items-center justify-center gap-3 disabled:opacity-50 active:scale-[0.98] border-b-4 border-[#042f24]"
+              className="w-full h-12 text-white font-extrabold uppercase text-xs tracking-[0.2em] rounded-xl flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed
+                bg-gradient-to-br from-[#4B81FF] to-[#1B47B9] shadow-[0_14px_32px_-10px_rgba(75,129,255,0.7)] hover:shadow-[0_18px_40px_-10px_rgba(75,129,255,0.9)]
+                focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7DA2FF]/40 transition-shadow"
             >
               {loading ? (
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -320,29 +334,29 @@ export default function Login() {
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
-            </button>
+            </motion.button>
           </form>
 
-          <div className="flex items-center gap-3 my-4 shrink-0">
-            <div className="h-px flex-1 bg-gray-200" />
-            <span className="text-[9px] font-black text-gray-300 uppercase tracking-widest">or</span>
-            <div className="h-px flex-1 bg-gray-200" />
-          </div>
+          <motion.div {...rise(7)} className="flex items-center gap-3 my-5">
+            <div className="h-px flex-1 bg-white/15" />
+            <span className="text-[10px] font-extrabold text-white/60 uppercase tracking-widest">or</span>
+            <div className="h-px flex-1 bg-white/15" />
+          </motion.div>
 
-          <div className="space-y-2.5">
+          <motion.div {...rise(8)} className="space-y-2.5">
             <GoogleSignInButton onAccessToken={handleGoogleToken} />
             <AppleSignInButton onIdentityToken={handleAppleToken} />
-          </div>
+          </motion.div>
 
-          <p className="text-center mt-6 shrink-0">
+          <motion.p {...rise(9)} className="text-center mt-6">
             <Link
               to="/register"
-              className="font-black text-[#064e3b] hover:text-[#042f24] transition-all uppercase text-xs tracking-widest border-b-2 border-gray-200 hover:border-[#064e3b] pb-0.5"
+              className="font-extrabold text-white hover:text-[#9DBBFF] transition-colors uppercase text-xs tracking-[0.18em] border-b-2 border-white/25 hover:border-[#9DBBFF] pb-0.5"
             >
               Create Account
             </Link>
-          </p>
-        </div>
+          </motion.p>
+        </motion.div>
       </div>
     </div>
   );
