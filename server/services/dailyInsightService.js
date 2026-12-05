@@ -446,7 +446,9 @@ const PILLAR_TIER_RULES = `
   short, low or missing.
 - tier "improve" or "in_progress": if reason is not "none", explain that reason as simple cause and
   effect, hedged with "likely" or "may", and make the action act on it. Never add a reason that isn't
-  given.`;
+  given. Exception, workout_needs_protein: the workout did not cause the low protein; say the workout
+  makes protein matter for recovery, using the words "workout" and "protein".
+- The last sentence is the action and starts with a verb (Try, Swap, Add, Include, Keep, Aim).`;
 
 const SHARED_RULES = `
 Rules you must follow:${NO_NUMBERS_RULE}${PILLAR_TIER_RULES}
@@ -580,7 +582,10 @@ const PILLAR_EXAMPLES = {
   nutrition: {
     reward_first_day: 'Your meals were balanced, with calories and protein right where they should be. Keep the same kind of meals tomorrow.',
     reward_streak: 'Another day in a row with balanced meals and enough protein, your eating is on a steady track. Keep the same rhythm tomorrow.',
-    workout_needs_protein: 'You got a workout in, but protein stayed low, and your muscles need it to recover. Tomorrow, add eggs, paneer or dal to one of your meals.',
+    // 5 Dec: the old example ("Tomorrow, add eggs…") taught three rule breaks at
+    // once mid-day: tomorrow, eggs for a vegetarian, more food at the calorie goal.
+    workout_needs_protein: 'You got a workout in, but protein stayed under your goal, and your muscles need it to recover. Tomorrow, swap some rice or roti for dal or paneer in one meal.',
+    workout_needs_protein_live: 'After your workout, protein is still under your goal, and your muscles need it to recover. At dinner, swap some rice or roti for dal or paneer.',
     underfuel_active: 'You were very active, but your meals came in light for a day like that. Tomorrow, add a proper snack around your workout to refuel.',
     live: 'No meals are logged so far. Try logging your next meal as soon as you eat it.',
     none: 'Your meals were logged, but protein stayed under your goal. Tomorrow, add a protein-rich food like eggs, paneer or dal to one meal.',
@@ -599,6 +604,7 @@ const pillarExample = (insightType, c) => {
   const examples = PILLAR_EXAMPLES[insightType];
   if (!examples || !c) return null;
   if (c.tier === 'reward') return examples[c.rewardStreak === 'first_day' ? 'reward_first_day' : 'reward_streak'];
+  if (c.reason && isLiveDay(c.dayStatus) && examples[`${c.reason}_live`]) return examples[`${c.reason}_live`];
   if (c.reason && examples[c.reason]) return examples[c.reason];
   if (isLiveDay(c.dayStatus) && examples.live) return examples.live;
   return examples.none;
@@ -714,7 +720,7 @@ const INSIGHT_LLM_TIMEOUT_MS = 15000;
 
 // Bump whenever the prompts change meaningfully: a cached insight written
 // under an older version is regenerated once, even if its labels are equal.
-const INSIGHT_PROMPT_VERSION = 12; // 12 (5 Dec): fitness card leads with the logged workout, steps not synced is not 'get moving'; 11 (2 Dec): night / rotating shift wording + sleep notes from HealthProfile; 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
+const INSIGHT_PROMPT_VERSION = 13; // 13 (5 Dec): protein-after-workout example + wording, action sentence last; 12 (5 Dec): fitness card leads with the logged workout, steps not synced is not 'get moving'; 11 (2 Dec): night / rotating shift wording + sleep notes from HealthProfile; 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
 
 // A finished insight that names a food this user must not eat (allergy,
 // celiac, diet type, Jain, intolerance, restriction) goes back for a rewrite,

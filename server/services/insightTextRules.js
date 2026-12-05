@@ -192,7 +192,7 @@ const ACTIVITY_WORDS = {
   swimming: /\bswim\w*\b/i,
   hiit: /\b(hiit|interval\w*)\b/i,
 };
-const WALK_ADVICE = /\b(take|try|go for|add|aim for|fit in|squeeze in|log)\b[^.]{0,25}\bwalk\b/i;
+const WALK_ADVICE = /\b(take|try|go for|add|aim for|fit|squeeze in|log)\b[^.]{0,25}\bwalk\b/i;
 const WORKOUT_AS_CAUSE = /\bbecause\b[^.]{0,40}\bworkout\b|\bworkout needs\b|\bdue to (your )?workout\b/i;
 const JUNK_WORDS = /\b(fried|junk|oily|processed|sweets?|sugary|samosas?|pakoras?|chips|fast food|namkeen|biscuits?)\b/i;
 
