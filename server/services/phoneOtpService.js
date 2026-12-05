@@ -180,7 +180,8 @@ module.exports = {
   RESEND_COOLDOWN_SECONDS,
   MAX_VERIFY_ATTEMPTS,
   VERIFICATION_TOKEN_TTL_SECONDS,
-  // REGISTER: legacy signup-only code. AUTH: the single login-or-signup code
-  // sent by /otp/send.
-  PURPOSE: { REGISTER: 'register', AUTH: 'auth' },
+  // AUTH: login code from /otp/send. VERIFY_PHONE: logged-in user verifying
+  // or changing their number (onboarding step). REGISTER: unused, kept so old
+  // records stay readable.
+  PURPOSE: { REGISTER: 'register', AUTH: 'auth', VERIFY_PHONE: 'verify_phone' },
 };

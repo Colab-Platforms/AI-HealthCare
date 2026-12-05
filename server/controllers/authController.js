@@ -430,14 +430,14 @@ exports.verifyGuardianConsentOtp = async (req, res) => {
 
 exports.requestRegistrationOtp = async (req, res) => {
   try {
-    const { name, phone } = req.body;
+    const { name } = req.body;
     const email = req.body.email?.toLowerCase().trim();
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone);
     if (!email) return res.status(400).json({ message: 'Email is required' });
+    if (!phone) return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
 
     // Check if user already exists (by email or phone)
-    const existingUser = await User.findOne({
-      $or: [{ email }, ...(phone ? [{ phone }] : [])]
-    });
+    const existingUser = await User.findOne({ $or: [{ email }, { phone }] });
     if (existingUser) {
       const conflictField = existingUser.email === email ? 'email' : 'phone number';
       return res.status(400).json({ message: `An account with this ${conflictField} already exists` });
@@ -578,77 +578,89 @@ exports.loginWithPhoneOtp = async (req, res) => {
   }
 };
 
-// @desc    Send an OTP to verify/change the logged-in user's phone number
-// @route   POST /api/auth/phone/verify-otp
+// Onboarding phone-verification step (and later phone changes), for a
+// logged-in user: email signup and Google/Apple signup both land here.
+const phoneTakenByOtherAccount = (phone, userId) =>
+  User.findOne({ phone, _id: { $ne: userId } }).select('_id').maxTimeMS(15000);
+
+// @desc    Send an SMS code to verify/change the logged-in user's phone number.
+//          `phone` may be omitted to verify the number already on the account.
+// @route   POST /api/auth/phone/verify-otp   (requires auth)
 exports.requestPhoneVerificationOtp = async (req, res) => {
   try {
-    const { phone } = req.body;
-    const phoneRegex = /^\d{10}$/;
-    if (!phone || !phoneRegex.test(phone)) {
-      return res.status(400).json({ message: 'A valid 10-digit phone number is required' });
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone ?? req.user.phone);
+    if (!phone) {
+      return res.status(400).json({ success: false, code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
+    }
+    if (req.user.isPhoneVerified && req.user.phone === phone) {
+      return res.json({ success: true, alreadyVerified: true, message: 'This phone number is already verified', phone, isPhoneVerified: true });
+    }
+    if (await phoneTakenByOtherAccount(phone, req.user._id)) {
+      return res.status(400).json({ success: false, code: 'PHONE_TAKEN', message: 'This phone number is already linked to another account' });
     }
 
-    const existingUser = await User.findOne({ phone, _id: { $ne: req.user._id } }).maxTimeMS(15000);
-    if (existingUser) {
-      return res.status(400).json({ message: 'This phone number is already linked to another account' });
-    }
-
-    const code = crypto.randomInt(100000, 1000000).toString();
-    await Otp.findOneAndUpdate(
-      { phone },
-      { phone, code, createdAt: Date.now() },
-      { upsert: true, new: true }
-    );
-
-    const smsService = require('../services/smsService');
-    await smsService.sendOtpSms(phone, code);
-
-    res.json({ success: true, message: 'Verification code sent to your phone' });
+    const { resendAfterSeconds } = await phoneOtpService.sendPhoneOtp(phone, phoneOtpService.PURPOSE.VERIFY_PHONE);
+    res.json({ success: true, message: 'Verification code sent to your phone', phone, resendAfterSeconds });
   } catch (error) {
+    if (error instanceof phoneOtpService.PhoneOtpError) return res.status(error.status).json(error.toJSON());
     console.error('Phone verification OTP request error:', error.message);
-    res.status(500).json({ message: 'Failed to send verification code' });
+    res.status(500).json({ success: false, message: 'Failed to send verification code' });
   }
 };
 
-// @desc    Verify the OTP and mark the logged-in user's phone as verified
-// @route   POST /api/auth/phone/verify
+// @desc    Verify the code; saves the number on the account as verified.
+// @route   POST /api/auth/phone/verify   (requires auth)
 exports.verifyPhone = async (req, res) => {
   try {
-    const { phone, otp } = req.body;
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone ?? req.user.phone);
+    const { otp } = req.body;
     if (!phone || !otp) {
-      return res.status(400).json({ message: 'Phone number and verification code are required' });
+      return res.status(400).json({ success: false, message: 'Phone number and verification code are required' });
     }
 
-    const otpRecord = await Otp.findOne({ phone, code: otp });
-    if (!otpRecord) {
-      return res.status(400).json({ message: 'Invalid or expired verification code' });
+    await phoneOtpService.verifyPhoneOtp(phone, String(otp).trim(), phoneOtpService.PURPOSE.VERIFY_PHONE);
+
+    // Checked again: another account may have taken the number since the code was sent.
+    if (await phoneTakenByOtherAccount(phone, req.user._id)) {
+      return res.status(400).json({ success: false, code: 'PHONE_TAKEN', message: 'This phone number is already linked to another account' });
     }
-    await Otp.deleteOne({ _id: otpRecord._id });
 
     const user = await User.findById(req.user._id).maxTimeMS(15000);
-    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
+    const phoneNewlyVerified = !(user.isPhoneVerified && user.phone === phone);
     user.phone = phone;
     user.isPhoneVerified = true;
     await applyPrivacyPolicyConsent(user, req, req.body.privacyPolicyAccepted);
     await user.save();
 
-    res.json({ success: true, message: 'Phone number verified successfully', phone: user.phone, isPhoneVerified: true });
+    // Claim Shopify orders placed with this number (offer trusts verified
+    // identifiers only). Never throws.
+    if (phoneNewlyVerified) await shopifyOfferService.applyOnSignup(user);
+
+    res.json({
+      success: true,
+      message: 'Phone number verified successfully',
+      phone: user.phone,
+      isPhoneVerified: true,
+      subscription: user.subscription, // may now include a Shopify offer
+    });
   } catch (error) {
+    if (error instanceof phoneOtpService.PhoneOtpError) return res.status(error.status).json(error.toJSON());
     console.error('Phone verification error:', error.message);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ success: false, message: 'Phone verification failed. Please try again.' });
   }
 };
 
 // ---------------------------------------------------------------------------
-// Mobile OTP login / signup
+// Mobile OTP login (passwordless)
 //
 //   1. POST /otp/send   { phone }          -> SMS code
 //   2. POST /otp/verify { phone, otp }     ->
-//        account exists : logged in (access + refresh token), isNewUser: false
-//        no account     : isNewUser: true + verificationToken (15 min)
-//   3. (new users) POST /register { name, email, phoneVerificationToken, ... }
-//        -> account created with the verified phone, logged in
+//        account with this VERIFIED phone : logged in, isNewUser: false
+//        none                             : isNewUser: true, no session
+// Signup is separate: email OTP + /register, then the phone is verified in
+// onboarding (/phone/verify-otp + /phone/verify).
 // ---------------------------------------------------------------------------
 
 const sendPhoneOtpError = (res, error) => res.status(error.status).json(error.toJSON());
@@ -672,9 +684,9 @@ exports.sendAuthOtp = async (req, res) => {
   }
 };
 
-// @desc    Verify the SMS code. Existing account -> logged in. No account ->
-//          verified, plus a verificationToken for /register.
-//          Instead of `otp`, a `verificationToken` from an earlier verify is
+// @desc    Verify the SMS code. Account with this verified phone -> logged in.
+//          Otherwise isNewUser: true and no session.
+//          Instead of `otp`, a `verificationToken` from a 409 response is
 //          accepted — used to retry with forceLogin after a 409 device conflict
 //          without sending another SMS.
 // @route   POST /api/auth/otp/verify
@@ -695,17 +707,19 @@ exports.verifyAuthOtp = async (req, res) => {
       await phoneOtpService.verifyPhoneOtp(phone, String(otp).trim(), phoneOtpService.PURPOSE.AUTH);
     }
 
-    const user = await User.findOne({ phone }).maxTimeMS(15000);
+    // Only an account that has itself verified this number. A phone typed at
+    // signup but never verified proves nothing about the account owner, so
+    // the SIM holder must not be logged into it.
+    const user = await User.findOne({ phone, isPhoneVerified: true }).maxTimeMS(15000);
 
-    // New number: phone is verified, the client goes on to the signup form.
+    // No account with this verified number: nothing to log into.
     if (!user) {
       return res.json({
         success: true,
         verified: true,
         isNewUser: true,
         phone,
-        verificationToken: phoneOtpService.issueVerificationToken(phone),
-        verificationTokenExpiresIn: phoneOtpService.VERIFICATION_TOKEN_TTL_SECONDS,
+        message: 'No account is linked to this mobile number. Please sign up, or log in with email and verify your number.',
       });
     }
 
@@ -724,16 +738,10 @@ exports.verifyAuthOtp = async (req, res) => {
       });
     }
 
-    const phoneNewlyVerified = !user.isPhoneVerified;
-    user.isPhoneVerified = true;
     user.loginCount = (user.loginCount || 0) + 1;
     captureFcmToken(user, req);
     await applyPrivacyPolicyConsent(user, req, req.body.privacyPolicyAccepted);
     await user.save();
-
-    // First time this account's phone is verified: claim Shopify orders placed
-    // with this number (the offer only trusts verified identifiers). Never throws.
-    if (phoneNewlyVerified) await shopifyOfferService.applyOnSignup(user);
 
     if (user.role === 'doctor') {
       try {
@@ -795,26 +803,11 @@ exports.verifyAuthOtp = async (req, res) => {
 
 exports.register = async (req, res) => {
   try {
-    const { name, role, profile, nutritionGoal, otp, device_id, phoneVerificationToken } = req.body;
+    const { name, password, role, profile, nutritionGoal, otp, device_id } = req.body;
     const email = req.body.email?.toLowerCase().trim();
-
-    // Mobile-OTP signup: the phone was already verified by /otp/verify, which
-    // returned this token. Without it, the older email-code signup applies.
-    let verifiedPhone = null;
-    if (phoneVerificationToken) {
-      try {
-        verifiedPhone = phoneOtpService.readVerificationToken(phoneVerificationToken);
-      } catch (tokenError) {
-        if (tokenError instanceof phoneOtpService.PhoneOtpError) return sendPhoneOtpError(res, tokenError);
-        throw tokenError;
-      }
-    }
-    const phone = verifiedPhone || req.body.phone;
-    // Mobile-OTP accounts log in by OTP, so a password is optional for them;
-    // without one they get an unusable random password, like Google/Apple accounts.
-    const password = verifiedPhone && !req.body.password
-      ? crypto.randomBytes(32).toString('hex')
-      : req.body.password;
+    // Required. Saved unverified here: signup verifies the email (OTP below);
+    // the phone is verified in onboarding via /phone/verify-otp + /phone/verify.
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone);
     const state = (req.body.state ?? profile?.state ?? req.body.foodPreferences?.state ?? '')
       .toString().trim() || null;
 
@@ -830,10 +823,8 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: 'You must agree to the Privacy Policy and Terms of Service to create an account' });
     }
 
-    // Phone number validation (exactly 0 digits)
-    const phoneRegex = /^\d{10}$/;
-    if (phone && !phoneRegex.test(phone)) {
-      return res.status(400).json({ message: 'Phone number must be exactly 10 digits' });
+    if (!phone) {
+      return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
     }
 
     // Password complexity validation
@@ -847,7 +838,7 @@ exports.register = async (req, res) => {
     let existingUser = null;
     try {
       existingUser = await User.findOne({
-        $or: [{ email }, ...(phone ? [{ phone }] : [])]
+        $or: [{ email }, { phone }]
       }).maxTimeMS(30000);
     } catch (dbError) {
       console.error('Database error checking existing user:', dbError.message);
@@ -863,15 +854,13 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: `An account with this ${conflictField} already exists` });
     }
 
-    // Legacy email-code signup only — a mobile-OTP signup proved its phone above.
-    if (!verifiedPhone) {
-      if (!otp) return res.status(400).json({ message: 'Verification code is required' });
-      const otpRecord = await Otp.findOne({ email, code: otp });
-      if (!otpRecord) return res.status(400).json({ message: 'Invalid or expired verification code' });
+    // ✅ VALIDATE email OTP (from /register-otp) before registration
+    if (!otp) return res.status(400).json({ message: 'Verification code is required' });
+    const otpRecord = await Otp.findOne({ email, code: otp });
+    if (!otpRecord) return res.status(400).json({ message: 'Invalid or expired verification code' });
 
-      // Delete OTP after validation
-      await Otp.deleteOne({ _id: otpRecord._id });
-    }
+    // Delete OTP after validation
+    await Otp.deleteOne({ _id: otpRecord._id });
 
     // Determine role - default to user
     const userRole = role === 'doctor' ? 'doctor' : 'user';
@@ -907,9 +896,8 @@ exports.register = async (req, res) => {
         phone,
         password,
         role: userRole,
-        // Whichever identifier the signup code went to is the verified one.
-        isEmailVerified: !verifiedPhone,
-        isPhoneVerified: Boolean(verifiedPhone),
+        isEmailVerified: true,
+        isPhoneVerified: false, // set by the onboarding phone-verification step
         device_id: device_id || null,
         fcmToken: getIncomingFcmToken(req),
         profile: profile || {},
@@ -1738,7 +1726,13 @@ exports.updateProfile = async (req, res) => {
       captureFcmToken(user, req);
 
       user.name = req.body.name || user.name;
-      user.phone = req.body.phone || user.phone;
+      // A number changed here hasn't been proven by OTP, so it loses its
+      // verified status (phone login and Shopify matching trust only verified
+      // numbers). Verify the new one via /phone/verify-otp + /phone/verify.
+      if (req.body.phone && req.body.phone !== user.phone) {
+        user.phone = req.body.phone;
+        user.isPhoneVerified = false;
+      }
 
       // Properly merge profile object and sanitize strict enums
       if (req.body.profile) {
