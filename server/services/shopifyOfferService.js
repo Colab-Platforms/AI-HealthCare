@@ -34,8 +34,8 @@
 //   - An order number alone proves nothing (they're sequential): the order's
 //     email must match the account (or the checkout email the user enters).
 //   - Each order is claimed once (conditional update on redeemedBy: null).
-//   - Phone is NOT used for matching for now (no OTP verification yet); phone
-//     hashes are still stored so it can be switched back on later.
+//   - Phone matches too, but only an OTP-verified one (user.isPhoneVerified —
+//     set by mobile-OTP signup/login). An unverified phone or email never matches.
 //   - Only eligible orders: paid, not cancelled/refunded, offer product
 //     (SHOPIFY_OFFER_PRODUCT_IDS / SHOPIFY_OFFER_SKUS; both empty = every product).
 
@@ -46,7 +46,7 @@ const ProcessedWebhook = require('../models/ProcessedWebhook');
 const shopifyAdmin = require('./shopifyAdminService');
 const { isEntitled, FREE_PLAN_KEY } = require('../middleware/subscriptionAccess');
 const {
-    getOfferConfig, parseOrderNumberInput, normalizeOrderName, normalizeEmail,
+    getOfferConfig, parseOrderNumberInput, normalizeOrderName, normalizeEmail, normalizePhone,
     hashIdentifier, identityHashes, normalizeWebhookOrder, normalizeGraphqlOrder, normalizeRefund,
     finalEligibility, offerUnits,
 } = require('../utils/shopifyOrder');
@@ -342,12 +342,22 @@ const applyRefund = async (refund) => {
 // deciding and granting the offer
 // ---------------------------------------------------------------------------
 
+// Keyed hashes of the identifiers this account has proven it owns.
+const verifiedIdentityHashes = (user, secret) => {
+    const email = user?.isEmailVerified ? normalizeEmail(user.email) : null;
+    const phone = user?.isPhoneVerified ? normalizePhone(user.phone) : null;
+    return {
+        emailHash: email ? hashIdentifier('email', email, secret) : null,
+        phoneHash: phone ? hashIdentifier('phone', phone, secret) : null,
+    };
+};
+
 const identityMatches = (purchase, user, secret) => {
-    if (user.isEmailVerified) {
-        const email = normalizeEmail(user.email);
-        if (email && purchase.emailHashes.includes(hashIdentifier('email', email, secret))) return true;
-    }
-    return false;
+    const { emailHash, phoneHash } = verifiedIdentityHashes(user, secret);
+    return Boolean(
+        (emailHash && purchase.emailHashes.includes(emailHash))
+        || (phoneHash && (purchase.phoneHashes || []).includes(phoneHash))
+    );
 };
 
 /**
@@ -656,12 +666,16 @@ const getStatusForUser = async (userId) => {
 const applyOnSignup = async (user) => {
     try {
         const cfg = getOfferConfig();
-        if (!cfg.matchSecret || !user?.isEmailVerified) return null;
-        const email = normalizeEmail(user.email);
-        if (!email) return null;
+        if (!cfg.matchSecret) return null;
+        const { emailHash, phoneHash } = verifiedIdentityHashes(user, cfg.matchSecret);
+        const identityFilters = [
+            ...(emailHash ? [{ emailHashes: emailHash }] : []),
+            ...(phoneHash ? [{ phoneHashes: phoneHash }] : []),
+        ];
+        if (!identityFilters.length) return null;
 
         const purchases = await ShopifyPurchase.find({
-            emailHashes: hashIdentifier('email', email, cfg.matchSecret),
+            $or: identityFilters,
             eligible: true,
             redeemedBy: null,
         }).sort({ orderCreatedAt: 1 }).limit(50);
@@ -694,13 +708,18 @@ const applyOnSignup = async (user) => {
 // ---------------------------------------------------------------------------
 
 // A buyer who already has an account gets the offer as soon as the order is
-// eligible. Only verified emails are trusted for this (phone ignored for now).
+// eligible. Only verified emails / OTP-verified phones are trusted for this.
 const grantToExistingUser = async (purchase, order) => {
     if (!purchase?.eligible || purchase.redeemedBy) return null;
-    const emails = [...new Set(order.emails.map(normalizeEmail).filter(Boolean))];
-    if (!emails.length) return null;
+    const emails = [...new Set((order.emails || []).map(normalizeEmail).filter(Boolean))];
+    const phones = [...new Set((order.phones || []).map(normalizePhone).filter(Boolean))];
+    const identityFilters = [
+        ...(emails.length ? [{ email: { $in: emails }, isEmailVerified: true }] : []),
+        ...(phones.length ? [{ phone: { $in: phones }, isPhoneVerified: true }] : []),
+    ];
+    if (!identityFilters.length) return null;
 
-    const user = await User.findOne({ email: { $in: emails }, isEmailVerified: true, isActive: true }).select(USER_FIELDS).lean();
+    const user = await User.findOne({ $or: identityFilters, isActive: true }).select(USER_FIELDS).lean();
     if (!user) return null;
     try {
         return await claimAndGrant(purchase, user, 'webhook');

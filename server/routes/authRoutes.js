@@ -5,12 +5,17 @@ const {
     getSubscription, createAdmin, uploadProfilePicture,
     verifyEmail, resendVerificationCode,
     requestPhoneLoginOtp, loginWithPhoneOtp, requestPhoneVerificationOtp, verifyPhone,
-    requestGuardianConsentOtp, verifyGuardianConsentOtp
+    requestGuardianConsentOtp, verifyGuardianConsentOtp,
+    sendAuthOtp, verifyAuthOtp
 } = require('../controllers/authController');
 const { protect, authorize } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const { authLimiter, sensitiveActionLimiter } = require('../middleware/rateLimit')
 
+// Mobile OTP login/signup: send code -> verify (logs in, or returns a
+// verificationToken for /register when the number is new).
+router.post('/otp/send', authLimiter, sendAuthOtp);
+router.post('/otp/verify', authLimiter, verifyAuthOtp);
 router.post('/register', authLimiter, register);
 router.post('/register-otp', authLimiter, requestRegistrationOtp);
 router.post('/register/doctor', authLimiter, registerDoctor);
