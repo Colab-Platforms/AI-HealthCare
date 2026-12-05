@@ -231,8 +231,10 @@ function sleepReason(c) {
 }
 
 function fitnessReason(c, data) {
+  // A workout with no steps synced yet is still a workout (5 Dec: the card
+  // said "steps not logged, try a short walk" after a run and a yoga class).
+  if (c.workout === 'workout_logged' && (LOW_STEPS.has(c.stepsVsGoal) || c.stepsVsGoal === 'not_logged')) return 'workout_counted';
   if (!LOW_STEPS.has(c.stepsVsGoal)) return null;
-  if (c.workout === 'workout_logged') return 'workout_counted';
   if (isMeaningfullyShort(data.sleepMinutes, data.sleepGoalHours)) return 'short_sleep';
   return null;
 }
@@ -299,6 +301,8 @@ const builders = {
       activityScore: scoreBand(data.activityScore),
       workout: data.workouts?.length ? 'workout_logged' : 'no_workout_logged',
     };
+    // Which activities (5 Dec): the card names them ("your run and yoga").
+    if (data.workouts?.length) c.workoutTypes = [...new Set(data.workouts.map((w) => w.activityType).filter(Boolean))].sort();
     return withTier(c, data, c.stepsVsGoal === 'goal_met', fitnessReason(c, data));
   },
 

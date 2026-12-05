@@ -80,3 +80,45 @@ test('no weight goal chosen: maintenance targets, marked default; recalculateTar
     assert.equal(p().targets.isDefault, undefined);
     assert.equal(p().targets.goalType, 'weight_gain');
 });
+
+test('5 Dec: protein short after a workout with calories near the goal -> reason line + a swap, and it passes every check', () => {
+    const { findTextProblems, findLabelProblems } = require('../services/insightTextRules');
+    const c = { dayStatus: 'day_in_progress', meals: 'three_or_more', caloriesVsGoal: 'close_to_goal', proteinVsGoal: 'about_half', foodQuality: 'mostly_healthy_some_junk', waterVsGoal: 'low', tier: 'in_progress', reason: 'workout_needs_protein' };
+    const f = require('../services/insightFallback').fallbackInsight('nutrition', c, {});
+    assert.match(f.description, /protein/);
+    assert.match(f.description, /workout/);
+    assert.match(f.description, /Swap some rice or roti/);
+    assert.deepEqual(findTextProblems(f, { dayIsOver: false }), []);
+    assert.deepEqual(findLabelProblems(f, c, 'nutrition', { liveBeforeEvening: true }), []);
+});
+
+test('5 Dec: workout logged, steps not synced -> the fitness card credits the workout, never "get moving"', () => {
+    const { findTextProblems, findLabelProblems } = require('../services/insightTextRules');
+    const c = { dayStatus: 'day_in_progress', stepsVsGoal: 'not_logged', activityScore: 'not_available', workout: 'workout_logged', tier: 'in_progress', reason: 'workout_counted' };
+    const f = require('../services/insightFallback').fallbackInsight('fitness', c, {});
+    assert.equal(f.title, 'Workout done');
+    assert.match(f.description, /workout is logged, and steps have not synced yet/);
+    assert.deepEqual(findTextProblems(f, { dayIsOver: false }), []);
+    assert.deepEqual(findLabelProblems(f, c, 'fitness', { liveBeforeEvening: true }), []);
+    const old = { title: 'Steps not logged yet', description: 'Your steps were not logged. Try a short walk after lunch to get moving.' };
+    assert.ok(findLabelProblems(old, c, 'fitness', {}).some((p) => /get moving/.test(p)));
+});
+
+test('5 Dec: a workout with no steps synced gets the workout_counted reason', () => {
+    const { buildCategories } = require('../services/insightCategories');
+    const c = buildCategories('fitness', { isPartialDay: true, steps: null, stepGoal: 7500, workouts: [{ activityType: 'running', durationMin: 30 }] });
+    assert.equal(c.reason, 'workout_counted');
+});
+
+test('5 Dec: fallback names the activities and calls out mostly-junk food, so it passes the new rules', () => {
+    const { findLabelProblems } = require('../services/insightTextRules');
+    const { fallbackInsight } = require('../services/insightFallback');
+    const fit = { dayStatus: 'day_in_progress', stepsVsGoal: 'not_logged', workout: 'workout_logged', workoutTypes: ['running', 'yoga'], tier: 'in_progress', reason: 'workout_counted' };
+    const f = fallbackInsight('fitness', fit, {});
+    assert.match(f.description, /Your workout \(a run and yoga\) is logged/);
+    assert.deepEqual(findLabelProblems(f, fit, 'fitness', {}), []);
+    const nut = { dayStatus: 'day_in_progress', meals: 'three_or_more', caloriesVsGoal: 'on_track', proteinVsGoal: 'on_track', foodQuality: 'more_junk_than_healthy', waterVsGoal: 'close_to_goal', tier: 'in_progress', reason: 'none' };
+    const n = fallbackInsight('nutrition', nut, {});
+    assert.match(n.description, /fried or junk/);
+    assert.deepEqual(findLabelProblems(n, nut, 'nutrition', {}), []);
+});

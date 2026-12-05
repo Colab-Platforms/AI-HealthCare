@@ -181,6 +181,45 @@ const POSITIVE_TITLE = /\b(great|good|solid|strong|excellent|perfect|well rested
  * the cases the model got wrong in production (praising activity on a
  * low-step day, calling a short night excellent) plus the overall link/tier.
  */
+// 5 Dec (insight freshness test): rules for a card read while the day is going.
+const LIVE_DAY = new Set(['day_in_progress', 'day_just_started']);
+const ACTIVITY_WORDS = {
+  running: /\b(run|runs|running|jog\w*)\b/i,
+  walking: /\bwalk\w*\b/i,
+  yoga: /\byoga\b/i,
+  weightlifting: /\b(weights?|lifting|strength|gym)\b/i,
+  cycling: /\b(cycl\w*|bike|biking|ride)\b/i,
+  swimming: /\bswim\w*\b/i,
+  hiit: /\b(hiit|interval\w*)\b/i,
+};
+const WALK_ADVICE = /\b(take|try|go for|add|aim for|fit in|squeeze in|log)\b[^.]{0,25}\bwalk\b/i;
+const WORKOUT_AS_CAUSE = /\bbecause\b[^.]{0,40}\bworkout\b|\bworkout needs\b|\bdue to (your )?workout\b/i;
+const JUNK_WORDS = /\b(fried|junk|oily|processed|sweets?|sugary|samosas?|pakoras?|chips|fast food|namkeen|biscuits?)\b/i;
+
+function liveDayProblems(all, categories, insightType) {
+  const problems = [];
+  if (LIVE_DAY.has(categories.dayStatus) && insightType !== 'sleep' && insightType !== 'recovery' && /\btomorrow\b/i.test(all)) {
+    problems.push('the day is still going, so give an action for later today, never for tomorrow');
+  }
+  if (categories.reason === 'workout_needs_protein' && WORKOUT_AS_CAUSE.test(all)) {
+    problems.push('protein is not low because of the workout; say the workout makes protein matter for recovery');
+  }
+  if (categories.workout === 'workout_logged' && categories.stepsVsGoal === 'not_logged' && WALK_ADVICE.test(all)) {
+    problems.push('a workout was logged and steps have not synced, so do not suggest a walk; say the steps have not synced yet');
+  }
+  const kinds = (categories.workoutTypes || []).filter((t) => ACTIVITY_WORDS[t]);
+  if (insightType === 'fitness' && kinds.length && !kinds.some((t) => ACTIVITY_WORDS[t].test(all))) {
+    problems.push(`name the activity they did (${kinds.join(', ')}) in plain words, without minutes`);
+  }
+  if (insightType === 'nutrition' && ['mostly_healthy_some_junk', 'more_junk_than_healthy', 'mostly_junk'].includes(categories.foodQuality) && !JUNK_WORDS.test(all)) {
+    problems.push('some of the food was fried or junk: name it in plain words (the samosa, fried food) and suggest a lighter swap');
+  }
+  if (insightType === 'overall' && categories.workout === 'workout_logged' && !/\b(workout|exercise|training|run|yoga|session)\b/i.test(all)) {
+    problems.push('a workout was logged: credit it in a few words');
+  }
+  return problems;
+}
+
 function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening = false, daytimeSleeper = false } = {}) {
   if (!categories) return [];
   const all = [parsed.title, parsed.description, parsed.summary].filter(Boolean).join(' ');
@@ -203,6 +242,10 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
     if (amountSaid(word).test(all)) problems.push(`${name} was not logged, so never say it was low, high, short or enough; only that it was not logged`);
   }
   const steps = categories.stepsVsGoal;
+  // A workout was logged (5 Dec): never "get moving" as if they had not moved.
+  if (categories.workout === 'workout_logged' && /\b(get|start|getting|starting) moving\b|\bhaven'?t moved\b|\bnot (been )?active\b/i.test(all)) {
+    problems.push('a workout was logged, so never tell them to get moving or say they have not been active; credit the workout');
+  }
   if (STEPS_NEAR.has(steps) && STEPS_FAR_WORDS.test(all)) {
     problems.push('steps were close to or at the goal, so never call them low or well short');
   }
@@ -219,7 +262,13 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
   // "after your next meal" with the day's calories already done).
   const kcal = categories.caloriesVsGoal ?? categories.calories;
   if (['close_to_goal', 'on_track', 'over_goal'].includes(kcal) && EAT_MORE_WORDS.test(all)) {
-    problems.push('calories are already at or near the goal, so never suggest another meal, a snack or eating more; suggest water, a walk or sleep instead');
+    // Protein still short (5 Dec): "water, a walk or sleep" contradicted the
+    // protein reason the text must give, so every retry failed and the card
+    // was deleted. A swap inside the same food is the honest advice.
+    const proteinShort = INTAKE_UNDER.has(categories.proteinVsGoal ?? categories.protein);
+    problems.push(proteinShort
+      ? 'calories are already at or near the goal, so never suggest another meal, a snack or eating more; for the low protein suggest a swap in what they already eat (e.g. dal, chana or paneer in place of some rice or roti), without the words "next meal" or "snack"'
+      : 'calories are already at or near the goal, so never suggest another meal, a snack or eating more; suggest water, a walk or sleep instead');
   }
   const water = categories.waterVsGoal ?? categories.water;
   if (['not_started', 'just_started', 'low'].includes(water) && WATER_GOOD_WORDS.test(all)) {
@@ -269,6 +318,7 @@ function findLabelProblems(parsed, categories, insightType, { liveBeforeEvening 
   if (reasonTerms && !reasonTerms.every((re) => re.test(parsed.description || ''))) {
     problems.push(`must explain the reason the data shows: ${REASON_MEANING[categories.reason]}`);
   }
+  problems.push(...liveDayProblems(all, categories, insightType));
   if (insightType === 'sleep' && categories.lastNightVsGoal === 'below') {
     if (POSITIVE_TITLE.test(parsed.title || '')) {
       problems.push('the title sounds positive although the night was short of the sleep goal');
