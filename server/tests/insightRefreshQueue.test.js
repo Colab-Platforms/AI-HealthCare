@@ -15,7 +15,7 @@ const quiet = { error() {}, warn() {} };
 
 // ── scheduling ─────────────────────────────────────────────────────────────
 
-test('queued through QStash, no Redis: 5 s later, retried, one job per user per 10 s window', async () => {
+test('queued through QStash, no Redis: 2 s later, retried, one job per user per 10 s window', async () => {
     const sent = [];
     const client = { publishJSON: async (msg) => { sent.push(msg); } };
     const url = 'https://api.example.test/api/insights/internal/refresh-today';
@@ -25,7 +25,7 @@ test('queued through QStash, no Redis: 5 s later, retried, one job per user per 
     await scheduleInsightRefresh(USER, { client, url, now: t + 12000, redis: null });
     assert.equal(sent[0].url, url);
     assert.deepEqual(sent[0].body, { userId: USER, reason: 'data' });
-    assert.equal(sent[0].delay, 5);
+    assert.equal(sent[0].delay, 2);
     assert.equal(sent[0].retries, 2);
     assert.equal(sent[0].deduplicationId, sent[1].deduplicationId); // same window: QStash keeps one
     assert.notEqual(sent[0].deduplicationId, sent[2].deduplicationId); // next window: a new job

@@ -92,6 +92,16 @@ const utcMidnight = (dateKey) => new Date(`${dateKey}T00:00:00.000Z`);
  * Returns null when the user logged nothing at all — we skip those users rather
  * than have a model invent a day that didn't happen.
  */
+// Meals with no AI health score, split by name: fried / sweet dish -> junk,
+// anything else (dal, poha, roti) -> counted with the healthy side, so one
+// unscored samosa next to unscored home food is "some junk", not "mostly junk".
+function unscoredSplit(foodLogs) {
+  const { isJunkFoodName } = require('../modules/health-profile/services/activityGuard/labRules');
+  const unscored = (foodLogs || []).filter((f) => !(Number(f.healthScore10) > 0));
+  const junk = unscored.filter((f) => (f.foodItems || []).some((i) => isJunkFoodName(i.name))).length;
+  return { junk, other: unscored.length - junk };
+}
+
 async function collectOverallData(userId, dateKey) {
   const { start, end } = istDayWindow(dateKey);
 
@@ -188,8 +198,11 @@ async function collectOverallData(userId, dateKey) {
     // one for nutrition instead of the targets-based one, matching what the
     // user actually sees on the Nutrition screen.
     nutritionQualityScore: nutrition?.averageHealthScore ?? null,
-    healthyFoodsCount: nutrition?.healthyFoodsCount ?? null,
-    junkFoodsCount: nutrition?.junkFoodsCount ?? null,
+    healthyFoodsCount: (nutrition?.healthyFoodsCount ?? 0) + unscoredSplit(foodLogs).other || (nutrition?.healthyFoodsCount ?? null),
+    // + fried / sweet dishes the summary could not count: it counts only meals
+    // with an AI health score, and most chat / search / manual logs have none
+    // (staging 5 Dec: 18 of 19 samosa / pizza / jalebi logs).
+    junkFoodsCount: (nutrition?.junkFoodsCount ?? 0) + unscoredSplit(foodLogs).junk || (nutrition?.junkFoodsCount ?? null),
     waterGlasses: nutrition?.waterIntake ?? progress?.waterIntake ?? null,
     steps: steps?.steps ?? null,
     activeMinutes: steps?.activeMinutes ?? null,
@@ -1381,16 +1394,19 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
   const result = {};
   try {
     const cached = await DailyInsight.find({ userId, insightDate: today, sourceDate: today })
-      .select('insightType title description summary dataSnapshot.categories dataSnapshot.fingerprint dataSnapshot.promptVersion').lean();
+      .select('insightType title description summary model dataSnapshot.categories dataSnapshot.fingerprint dataSnapshot.promptVersion').lean();
     const byType = new Map(cached.map((c) => [c.insightType, c]));
     const { user, profile } = await buildProfile(userId);
     const overallData = await collectOverallData(userId, today);
+
+    // Phase 1 (5 Dec, instant card): which cards changed, and for each one the
+    // plain label-built text is saved right away (no AI, milliseconds), so the
+    // app shows the new state at once instead of the old card for 3-8 s.
+    const todo = [];
     for (const insightType of TODAY_ORDER) {
       const card = byType.get(insightType);
-      let freshLabels = null;
-      let data = null;
       try {
-        data = await collectDataForType(insightType, userId, today, { user, profile, overallData });
+        const data = await collectDataForType(insightType, userId, today, { user, profile, overallData });
         const hasData = OWN_SOURCE_TYPES.has(insightType) ? data != null : (data != null && hasInsightData(insightType, overallData));
         if (!hasData) {
           // The data behind an existing card is gone (water set back to 0, a
@@ -1403,32 +1419,50 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
           }
           continue;
         }
-        freshLabels = buildCategories(insightType, data);
-        if (card && card.dataSnapshot?.promptVersion === INSIGHT_PROMPT_VERSION
+        const freshLabels = buildCategories(insightType, data);
+        // An instant card still waits for its AI text (the run that wrote it
+        // ended before phase 2): not "unchanged".
+        if (card && card.model !== 'rule_instant' && card.dataSnapshot?.promptVersion === INSIGHT_PROMPT_VERSION
           && sameCategories(freshLabels, card.dataSnapshot?.categories)
           && sameFingerprint(insightType, data, card.dataSnapshot?.fingerprint)) {
           result[insightType] = 'unchanged';
           continue;
         }
+        const plain = safeFallback(insightType, freshLabels, profile);
+        let instant = false;
+        if (plain) {
+          instant = await saveDailyInsight({ userId, insightDate: today, sourceDate: today, insightType, data, composed: { ...plain, categories: freshLabels, model: 'rule_instant' } })
+            .then(() => true).catch(() => false);
+        }
+        todo.push({ insightType, card, data, freshLabels, plain, instant });
+      } catch (err) {
+        console.error(`[DailyInsight] today ${insightType} failed for user ${userId}:`, err.message);
+        result[insightType] = `failed: ${err.message}`;
+      }
+    }
+
+    // Phase 2: the AI text replaces each instant card.
+    for (const { insightType, card, data, freshLabels, plain, instant } of todo) {
+      try {
         await generateOne({ userId, profile, insightType, sourceDate: today, insightDate: today, data });
         result[insightType] = card ? 'updated' : 'generated';
       } catch (err) {
         console.error(`[DailyInsight] today ${insightType} failed for user ${userId}:`, err.message);
         result[insightType] = `failed: ${err.message}`;
-        // The LLM text failed every check: write the plain card from the labels
-        // instead, if it passes the same checks, so the card is never missing.
-        const plain = freshLabels && data ? safeFallback(insightType, freshLabels, profile) : null;
+        // The LLM text failed every check: the plain card from the labels
+        // stays, marked final so the next refresh does not retry the AI.
         if (plain) {
           await saveDailyInsight({ userId, insightDate: today, sourceDate: today, insightType, data, composed: { ...plain, categories: freshLabels, model: 'rule_fallback' } })
             .then(() => { result[insightType] = 'fallback'; })
             .catch(() => {});
           if (result[insightType] === 'fallback') continue;
         }
+        if (instant) continue;
         // No new text: keep the old card only if it is still true. It is not
         // when it was written for other labels, or its text breaks a rule
         // against today's labels ("no meals logged" after a meal): better no
         // card than a wrong one. The next write or open tries again.
-        const oldCardWrong = card && freshLabels && (
+        const oldCardWrong = card && (
           !sameCategories(freshLabels, card.dataSnapshot?.categories)
           || findLabelProblems(card, freshLabels, insightType, { daytimeSleeper: profile?.daytimeSleeper }).length > 0
           || findSafetyProblems(card, profile?.foodFacts).length > 0);

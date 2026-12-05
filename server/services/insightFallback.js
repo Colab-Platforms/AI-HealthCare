@@ -165,11 +165,12 @@ function plainInsight(insightType, c) {
             break;
         }
         case 'nutrition': {
-            const parts = [MEALS[c.meals] || null];
+            // Junk goes with the meals it describes, not after the water (5 Dec).
+            const junk = ['more_junk_than_healthy', 'mostly_junk'].includes(c.foodQuality) ? 'a lot of it fried or junk'
+                : c.foodQuality === 'mostly_healthy_some_junk' ? 'some of it fried or junk' : null;
+            const parts = [MEALS[c.meals] ? `${MEALS[c.meals]}${junk ? ` (${junk})` : ''}` : null];
             if (INTAKE[c.caloriesVsGoal]) parts.push(`calories are ${INTAKE[c.caloriesVsGoal]}`);
             if (WATER[c.waterVsGoal]) parts.push(WATER[c.waterVsGoal]);
-            if (['more_junk_than_healthy', 'mostly_junk'].includes(c.foodQuality)) parts.push('a lot of the food was fried or junk');
-            else if (c.foodQuality === 'mostly_healthy_some_junk') parts.push('some of it was fried or junk');
             const kept = parts.filter(Boolean);
             if (!kept.length) return null;
             first = `${kept[0]}${kept.length > 1 ? `, and ${kept.slice(1).join(' and ')}` : ''}`;

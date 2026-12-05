@@ -328,4 +328,8 @@ function labConditionLabels(labs) {
     return [...(labs || new Map()).keys()].map((g) => `${LABEL[g]} (lab report)`).filter((l) => !l.startsWith('undefined'));
 }
 
-module.exports = { labFacts, labMealAlerts, labExerciseAlerts, labSupplementAlerts, labSummaryLines, labConditionLabels, withLab, GROUPS, STALE_DAYS };
+// Fried / sweet dish by name (5 Dec): insights count it as junk when the meal
+// has no AI health score (most chat / search / manual logs).
+const isJunkFoodName = (name) => Boolean(findWord(padded(name), W.fried) || findWord(padded(name), W.sweets));
+
+module.exports = { isJunkFoodName, labFacts, labMealAlerts, labExerciseAlerts, labSupplementAlerts, labSummaryLines, labConditionLabels, withLab, GROUPS, STALE_DAYS };
