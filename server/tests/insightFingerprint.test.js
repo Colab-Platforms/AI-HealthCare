@@ -33,3 +33,9 @@ test('steps, water, calories never change it; sleep / hydration cards have none'
     assert.equal(cardFingerprint('sleep', a), null);
     assert.equal(cardFingerprint('hydration', a), null);
 });
+
+test('5 Dec: fried / sweet dish names count as junk for unscored meals; home food does not', () => {
+    const { isJunkFoodName } = require('../modules/health-profile/services/activityGuard/labRules');
+    for (const n of ['Samosa', 'Aloo pakora', 'Gulab jamun', 'French fries']) assert.equal(isJunkFoodName(n), true, n);
+    for (const n of ['Dal rice', 'Poha', 'Paneer sabzi with 2 roti']) assert.equal(isJunkFoodName(n), false, n);
+});

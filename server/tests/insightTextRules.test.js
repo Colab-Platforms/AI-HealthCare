@@ -166,3 +166,9 @@ test('5 Dec: one samosa (some junk) must be named on the nutrition card; overall
     assert.ok(has('Sleep was short and meals are light. Log your next meal.', ov, 'overall', /credit it/));
     assert.ok(has('Your workout is done. Log a walk this afternoon.', ov, 'overall', /do not suggest a walk/));
 });
+
+test('5 Dec: "fit a short walk in" counts as walk advice when steps did not sync after a workout', () => {
+    const { findLabelProblems } = require('../services/insightTextRules');
+    const c = { dayStatus: 'day_in_progress', workout: 'workout_logged', stepsVsGoal: 'not_logged', tier: 'in_progress' };
+    assert.ok(findLabelProblems({ title: 'T', description: 'Your workout counted. Fit a short walk in after your meal.' }, c, 'overall', {}).some((p) => /do not suggest a walk/.test(p)));
+});

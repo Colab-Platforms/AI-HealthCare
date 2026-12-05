@@ -7,7 +7,7 @@
 //   scheduleInsightRefresh(userId)   called on every write; cheap (~10 ms), never throws
 //        |  QStash job (API_PUBLIC_URL set): retried, survives a serverless
 //        |  function ending after its response (Vercel); one job per user per
-//        |  10 s window (deduplicationId), sent 5 s later so a burst of writes
+//        |  10 s window (deduplicationId), sent 2 s later so a burst of writes
 //        |  (a meal + its water) is read in one go
 //        |  no QStash / no URL: run in this process (local dev, Render)
 //        v
@@ -26,7 +26,7 @@
 
 const WORKER_PATH = '/api/insights/internal/refresh-today';
 const DEDUP_WINDOW_MS = 10 * 1000;
-const SEND_DELAY_SECONDS = 5;
+const SEND_DELAY_SECONDS = 2;    // 5 Dec: was 5; the queued marker batches a burst, and the instant card makes the wait visible
 const LOCK_MS = 2 * 60 * 1000;   // longer than a worst-case run (several LLM calls)
 const DIRTY_MS = 5 * 60 * 1000;
 const MAX_ROUNDS = 3;            // bounded even if writes keep arriving

@@ -39,6 +39,7 @@ const ACTION_VERBS = new Set([
   'log', 'stay', 'bring', 'turn', 'skip', 'move', 'stretch', 'sip', 'include', 'save',
   'carry', 'shift', 'protect', 'rest', 'treat', 'see', 'lean', 'top', 'dim', 'cut', 'hold',
   'wear', 'charge', 'sync', 'limit', 'avoid', 'leave', 'switch', 'repeat', 'reach', 'opt', 'line', 'use',
+  'consider', 'enjoy', 'balance', 'fill',
 ]);
 const LEAD_IN = /^(tonight|tomorrow|this evening|next time|for tomorrow|so|and|then|before bed|after dinner|in the morning)\b[\s,]*/i;
 
@@ -157,7 +158,7 @@ const REASON_TERMS = {
   sleep_debt: [/\b(build\w*|piling|catch\w*|this week|missed sleep|sleep debt|adding up)\b/i],
   workout_counted: [/\b(workout|exercise|training)\b/i],
   short_sleep: [/\b(sleep|night)\b/i],
-  workout_needs_protein: [/\bprotein\b/i, /\b(workout|exercise|training)\b/i],
+  workout_needs_protein: [/\bprotein\b/i, /\b(workout|exercise|training|run|yoga|gym|session)\b/i],
   underfuel_active: [/\b(meals?|ate|eat\w*|food|fuel\w*|snack)\b/i, /\b(activ\w*|mov\w*|workout|steps?)\b/i],
   hrv_below_usual: [/\b(strain|usual|stress\w*|hrv|heart rate variability)\b/i],
   rhr_above_usual: [/\bheart rate\b/i],
@@ -192,7 +193,7 @@ const ACTIVITY_WORDS = {
   swimming: /\bswim\w*\b/i,
   hiit: /\b(hiit|interval\w*)\b/i,
 };
-const WALK_ADVICE = /\b(take|try|go for|add|aim for|fit in|squeeze in|log)\b[^.]{0,25}\bwalk\b/i;
+const WALK_ADVICE = /\b(take|try|go for|add|aim for|fit|squeeze in|log)\b[^.]{0,25}\bwalk\b/i;
 const WORKOUT_AS_CAUSE = /\bbecause\b[^.]{0,40}\bworkout\b|\bworkout needs\b|\bdue to (your )?workout\b/i;
 const JUNK_WORDS = /\b(fried|junk|oily|processed|sweets?|sugary|samosas?|pakoras?|chips|fast food|namkeen|biscuits?)\b/i;
 

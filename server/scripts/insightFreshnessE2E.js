@@ -111,7 +111,16 @@ async function main() {
         await stepLog('7. Snack: samosa (3rd meal)', 'POST', '/api/nutrition/log-meal', meal('snack', 'Samosa', { calories: 300, protein: 5, carbs: 30, fats: 18 }));
         await stepLog('8. Dinner: dal rice (4th meal)', 'POST', '/api/nutrition/log-meal', meal('dinner', 'Dal rice', { calories: 500, protein: 18, carbs: 80, fats: 10 }));
         await stepLog('9. Water: +1000 ml (1500 total)', 'POST', '/api/nutrition/log-water', { waterIntake: 1500 });
+        await sleep(3000); // let the last refresh finish before reading usage
     } finally {
+        if (userId) {
+            const usage = await mongoose.connection.db.collection('usagelogs').aggregate([
+                { $match: { userId, createdAt: { $gte: new Date(started) } } },
+                { $group: { _id: { model: '$model', feature: '$feature' }, calls: { $sum: 1 }, inTok: { $sum: '$inputTokens' }, outTok: { $sum: '$outputTokens' }, usd: { $sum: '$costUsd' } } },
+            ]).toArray().catch(() => []);
+            console.log('AI usage (this run):');
+            for (const u of usage) console.log(`  ${u._id.model} [${u._id.feature}] calls=${u.calls} in=${u.inTok} out=${u.outTok} $${u.usd.toFixed(4)}`);
+        }
         await cleanup().catch((e) => console.error('cleanup failed:', e.message));
         server.close();
     }
