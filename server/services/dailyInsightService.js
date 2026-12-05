@@ -616,10 +616,10 @@ const overallExample = (c) => {
 };
 
 const INSIGHT_SYSTEMS = {
-  overall: `You are a friendly health coach inside the take.health app giving a quick daily roundup of sleep, activity, nutrition, and recovery for the given date, explaining how they affected each other the way the labels say.${OVERALL_SHARED_RULES}`,
+  overall: `You are a friendly health coach inside the take.health app giving a quick daily roundup of sleep, activity, nutrition, and recovery for the given date, explaining how they affected each other the way the labels say. If a workout is logged, credit it; if steps have not synced (stepsVsGoal not_logged), never suggest a walk. While the day is going, the action is for later today, never tomorrow.${OVERALL_SHARED_RULES}`,
   sleep: `You are a friendly sleep coach inside the take.health app, reasoning like a clinician would: you are given pre-computed sleep categories (that night against the user's sleep goal, plus trend/goal/regularity context when enough history exists) and must turn them into a specific, connected insight rather than generic advice.${SLEEP_SHARED_RULES}`,
-  nutrition: `You are a friendly nutrition coach inside the take.health app. Write a daily insight focused only on the user's food, nutrition, and hydration data for the given date.${SHARED_RULES}`,
-  fitness: `You are a friendly fitness coach inside the take.health app, talking to someone about their movement — warm and empathetic, not a stats readout. Lead with where stepsVsGoal puts them against their step goal (not_started, just_started, low, about_half, close_to_goal, goal_met). Never compare against a historical average or "usual pattern" — only against the goal. Close with one doable action sized to the gap (a short walk, a stretch break) if under goal, or how to stay there if goal_met. If stepsVsGoal is short of the goal, never call the activity good, strong or going well: a logged workout can be credited ("your workout counted"), but the steps still fell short.${SHARED_RULES}`,
+  nutrition: `You are a friendly nutrition coach inside the take.health app. Write a daily insight focused only on the user's food, nutrition, and hydration data for the given date. If foodQuality shows any junk (mostly_healthy_some_junk, more_junk_than_healthy, mostly_junk), name the fried or junk item from meals in plain words (e.g. the samosa) and suggest a lighter swap. If reason is workout_needs_protein, say the workout makes protein matter for recovery, never that protein is low because of the workout. While the day is going, the action is for later today (lunch, dinner), never tomorrow.${SHARED_RULES}`,
+  fitness: `You are a friendly fitness coach inside the take.health app, talking to someone about their movement — warm and empathetic, not a stats readout. Lead with where stepsVsGoal puts them against their step goal (not_started, just_started, low, about_half, close_to_goal, goal_met). Never compare against a historical average or "usual pattern" — only against the goal. Close with one doable action sized to the gap (a short walk, a stretch break) if under goal, or how to stay there if goal_met. If stepsVsGoal is short of the goal, never call the activity good, strong or going well: a logged workout can be credited ("your workout counted"), but the steps still fell short. When workout is workout_logged, lead with the workout instead: use the word "workout" and name the activities from workouts in plain words (a run, a yoga session), never their minutes or calories. If stepsVsGoal is not_logged, steps simply have not synced yet: say so in a few words, and never tell them to get moving or start moving; the action is to keep their phone or watch with them so the next walk counts, or a light stretch.${SHARED_RULES}`,
   recovery: `You are a friendly recovery coach inside the take.health app, reasoning like a sports-science clinician: you are given that day's recovery level plus how HRV and resting heart rate compare with the user's own usual, and must explain what they mean for physical readiness.${SHARED_RULES}`,
   smoking: `You are a friendly, non-judgmental health coach inside the take.health app. Write a daily insight focused only on the user's logged smoking (and cravings resisted, if any) for the given date. Frame none or few as a genuine win; never shame what was logged.${SHARED_RULES}`,
   alcohol: `You are a friendly, non-judgmental health coach inside the take.health app. Write a daily insight focused only on the user's logged alcohol for the given date. Frame none or moderate as a genuine win; never shame what was logged.${SHARED_RULES}`,
@@ -714,7 +714,7 @@ const INSIGHT_LLM_TIMEOUT_MS = 15000;
 
 // Bump whenever the prompts change meaningfully: a cached insight written
 // under an older version is regenerated once, even if its labels are equal.
-const INSIGHT_PROMPT_VERSION = 11; // 11 (2 Dec): night / rotating shift wording + sleep notes from HealthProfile; 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
+const INSIGHT_PROMPT_VERSION = 12; // 12 (5 Dec): fitness card leads with the logged workout, steps not synced is not 'get moving'; 11 (2 Dec): night / rotating shift wording + sleep notes from HealthProfile; 6 (1 Dec): health rules from HealthProfile; 7: today's card from today's data, band + not-logged rules; 8: meal logged vs not logged check; 9: calorie / protein bands in 25 % steps; 10: sleep follows the sleep score band
 
 // A finished insight that names a food this user must not eat (allergy,
 // celiac, diet type, Jain, intolerance, restriction) goes back for a rewrite,
@@ -818,6 +818,27 @@ async function composeInsight({ userId, profile, insightType, sourceDate, data }
   return { ...text, categories, model };
 }
 
+// What a card's text can name besides its band labels (5 Dec): the meals and
+// workouts themselves. A second workout leaves the label at "workout_logged",
+// but the card must still follow it. Steps, water and calories are left out on
+// purpose: they change all day and stay on their bands, so they cost no AI
+// call until a band changes.
+const FINGERPRINT_PARTS = {
+  nutrition: ['meals'],
+  fitness: ['workouts'],
+  overall: ['meals', 'workouts'],
+};
+function cardFingerprint(insightType, data) {
+  const parts = FINGERPRINT_PARTS[insightType];
+  if (!parts || !data) return null;
+  const meals = () => (data.meals || []).map((m) => `${m.type || ''}:${(m.items || []).join('+')}`).sort();
+  const workouts = () => (data.workouts || []).map((w) => `${w.activityType || ''}:${w.durationMin ?? ''}`).sort();
+  return parts.map((p) => `${p}=${(p === 'meals' ? meals() : workouts()).join('|')}`).join(';');
+}
+// A card saved before fingerprints existed counts as the same (no AI call for
+// every user's cards on deploy); its next band change stores one.
+const sameFingerprint = (insightType, data, stored) => stored == null || cardFingerprint(insightType, data) === stored;
+
 function saveDailyInsight({ userId, insightDate, sourceDate, insightType, data, composed }) {
   return DailyInsight.findOneAndUpdate(
     { userId, insightDate, insightType },
@@ -828,7 +849,7 @@ function saveDailyInsight({ userId, insightDate, sourceDate, insightType, data, 
       summary: composed.summary,
       // Raw numbers kept for support/debugging; `categories` is what the text
       // was written from and what staleness is judged against.
-      dataSnapshot: { ...data, categories: composed.categories, promptVersion: INSIGHT_PROMPT_VERSION },
+      dataSnapshot: { ...data, categories: composed.categories, fingerprint: cardFingerprint(insightType, data), promptVersion: INSIGHT_PROMPT_VERSION },
       model: composed.model,
       seen: false,
       seenAt: null,
@@ -1354,7 +1375,7 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
   const result = {};
   try {
     const cached = await DailyInsight.find({ userId, insightDate: today, sourceDate: today })
-      .select('insightType title description summary dataSnapshot.categories dataSnapshot.promptVersion').lean();
+      .select('insightType title description summary dataSnapshot.categories dataSnapshot.fingerprint dataSnapshot.promptVersion').lean();
     const byType = new Map(cached.map((c) => [c.insightType, c]));
     const { user, profile } = await buildProfile(userId);
     const overallData = await collectOverallData(userId, today);
@@ -1378,7 +1399,8 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
         }
         freshLabels = buildCategories(insightType, data);
         if (card && card.dataSnapshot?.promptVersion === INSIGHT_PROMPT_VERSION
-          && sameCategories(freshLabels, card.dataSnapshot?.categories)) {
+          && sameCategories(freshLabels, card.dataSnapshot?.categories)
+          && sameFingerprint(insightType, data, card.dataSnapshot?.fingerprint)) {
           result[insightType] = 'unchanged';
           continue;
         }
@@ -1418,6 +1440,7 @@ async function refreshTodayInsights(userId, { today = istDateKey() } = {}) {
 
 module.exports = {
   refreshTodayInsights,
+  cardFingerprint,
   findSafetyProblems,
   insightSafety,
   buildUserPrompt,

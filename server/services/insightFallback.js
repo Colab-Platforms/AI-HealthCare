@@ -46,6 +46,15 @@ const RECOVERY = {
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const KCAL_NEAR = new Set(['close_to_goal', 'on_track', 'over_goal']);
+// Activity ids -> plain words for the fitness card (5 Dec).
+const ACTIVITY_NAME = { running: 'a run', walking: 'a walk', yoga: 'yoga', weightlifting: 'strength training', cycling: 'a ride', swimming: 'a swim', hiit: 'HIIT' };
+// One plain sentence per reason, per card type (only where the card's text can carry it).
+const REASON_LINE = {
+    nutrition: {
+        workout_needs_protein: 'After your workout, protein is still under your goal, and your muscles need it to recover.',
+        underfuel_active: 'Your meals are still light for how active you have been.',
+    },
+};
 const LOW = new Set(['not_started', 'just_started', 'low']);
 
 function sleepLine(c) {
@@ -79,6 +88,14 @@ function action(c, type) {
             ? 'Keep your usual routine and steady bedtime.'
             : 'Keep activity light and aim for a steady bedtime.';
     }
+    // Protein short after a workout (5 Dec): with calories already near the
+    // goal the answer is a swap, never another meal.
+    if (type === 'nutrition' && c.reason === 'workout_needs_protein') {
+        return KCAL_NEAR.has(kcal) ? 'Swap some rice or roti for dal, chana or paneer.' : `Include dal, chana or paneer in what you eat ${when}.`;
+    }
+    if (type === 'fitness' && c.workout === 'workout_logged' && (steps === 'not_logged' || LOW.has(steps))) {
+        return 'Keep your phone or watch with you so your next walk counts too.';
+    }
     if ((type === 'overall' || type === 'fitness') && LOW.has(steps)) return `Try a short walk ${when}.`;
     if ((type === 'overall' || type === 'nutrition' || type === 'hydration') && (LOW.has(water) || water === 'not_logged')) {
         return `Keep a glass of water nearby and sip ${live ? 'through the day' : 'through the day tomorrow'}.`;
@@ -87,7 +104,7 @@ function action(c, type) {
     if ((type === 'overall' || type === 'nutrition') && meals && !KCAL_NEAR.has(kcal) && kcal !== 'not_enough_meals_logged' && kcal !== 'not_logged') {
         return 'Add a balanced meal with some protein when you are hungry.';
     }
-    if (type === 'fitness' && steps === 'goal_met') return 'Keep a similar walk in your day tomorrow.';
+    if (type === 'fitness' && steps === 'goal_met') return live ? 'Keep the same easy pace for the rest of the day.' : 'Keep a similar walk in your day tomorrow.';
     return 'Keep the same steady routine for the rest of the day.';
 }
 
@@ -127,6 +144,15 @@ function plainInsight(insightType, c) {
             title = 'How recovered you are';
             break;
         case 'fitness':
+            if (c.workout === 'workout_logged') {
+                // The workout first (5 Dec); steps only as a note.
+                const steps = c.stepsVsGoal === 'not_logged' ? 'steps have not synced yet' : STEPS[c.stepsVsGoal] && STEPS[c.stepsVsGoal].replace(/^Your steps/, 'steps').replace(/^You /, 'you ');
+                const names = (c.workoutTypes || []).map((t) => ACTIVITY_NAME[t]).filter(Boolean);
+                const what = names.length ? ` (${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]})` : '';
+                first = `Your workout${what} is logged${steps ? `, and ${steps}` : ''}`;
+                title = 'Workout done';
+                break;
+            }
             first = STEPS[c.stepsVsGoal];
             if (!first) return null;
             title = c.stepsVsGoal === 'goal_met' ? 'Step goal reached' : 'Your steps so far';
@@ -142,6 +168,8 @@ function plainInsight(insightType, c) {
             const parts = [MEALS[c.meals] || null];
             if (INTAKE[c.caloriesVsGoal]) parts.push(`calories are ${INTAKE[c.caloriesVsGoal]}`);
             if (WATER[c.waterVsGoal]) parts.push(WATER[c.waterVsGoal]);
+            if (['more_junk_than_healthy', 'mostly_junk'].includes(c.foodQuality)) parts.push('a lot of the food was fried or junk');
+            else if (c.foodQuality === 'mostly_healthy_some_junk') parts.push('some of it was fried or junk');
             const kept = parts.filter(Boolean);
             if (!kept.length) return null;
             first = `${kept[0]}${kept.length > 1 ? `, and ${kept.slice(1).join(' and ')}` : ''}`;
@@ -149,7 +177,7 @@ function plainInsight(insightType, c) {
             break;
         }
         case 'overall': {
-            const parts = [sleepLine(c), STEPS[c.stepsVsGoal] ? STEPS[c.stepsVsGoal].toLowerCase() : null, MEALS[c.meals] ? MEALS[c.meals].toLowerCase() : null]
+            const parts = [sleepLine(c), c.workout === 'workout_logged' ? 'your workout is logged' : null, STEPS[c.stepsVsGoal] ? STEPS[c.stepsVsGoal].toLowerCase() : null, MEALS[c.meals] ? MEALS[c.meals].toLowerCase() : null]
                 .filter(Boolean);
             if (!parts.length) return null;
             first = cap(parts.join(', '));
@@ -159,7 +187,10 @@ function plainInsight(insightType, c) {
         default:
             return null; // smoking / alcohol: no plain fallback, the card stays out
     }
-    const description = `${first}. ${action(c, insightType)}`;
+    // The reason the data picked must be in the text (insightTextRules checks
+    // it); without it this card failed too and the old one was deleted (5 Dec).
+    const why = c.tier !== 'reward' && REASON_LINE[insightType]?.[c.reason];
+    const description = `${first}.${why ? ` ${why}` : ''} ${action(c, insightType)}`;
     return { title, description, summary: title };
 }
 

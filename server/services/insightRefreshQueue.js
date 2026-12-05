@@ -105,6 +105,21 @@ async function isRefreshPending(userId, redis = redisClient()) {
     }
 }
 
+// "A job is queued and has not started yet" (5 Dec). While it is, more writes
+// need no job of their own: that job reads the data when it starts, so it sees
+// them. Once the worker starts it clears this, and the next write queues a new
+// job. (The old 10 s dedup window dropped a write that came after the job had
+// already read the data.) Without Redis the 10 s window is the fallback.
+const QUEUED_MS = 30 * 1000; // a lost job frees the user after this
+const queuedKey = (id) => `queued:insight-today:${id}`;
+async function claimQueued(id, redis) {
+    if (!redis) return null; // unknown: fall back to the dedup window
+    try { return (await redis.set(queuedKey(id), '1', 'NX', 'PX', QUEUED_MS)) === 'OK'; } catch { return null; }
+}
+async function clearQueued(id, redis) {
+    if (redis) await Promise.resolve(redis.del(queuedKey(id))).catch(() => {});
+}
+
 /**
  * The worker. Never throws.
  * @returns {{ status: 'done'|'busy'|'error', rounds?: number, result?: object }}
@@ -117,6 +132,8 @@ async function runTodayRefresh(userId, {
     const id = String(userId);
     const lockKey = `lock:insight-today:${id}`;
     const dirtyKey = `dirty:insight-today:${id}`;
+    // The queued job has started: a write from now on must queue a new one.
+    await clearQueued(id, redis);
     try {
         if (!(await acquire(lockKey, redis))) {
             // Someone is refreshing this user right now: make them go once more.
@@ -149,7 +166,7 @@ async function runTodayRefresh(userId, {
 /**
  * Ask for today's cards to follow new data. Call after any write of the
  * user's data; never throws, never blocks on the refresh itself.
- * @returns {Promise<'queued'|'local'|'skipped'>}
+ * @returns {Promise<'queued'|'already_queued'|'local'|'skipped'>}
  */
 async function scheduleInsightRefresh(userId, {
     reason = 'data',
@@ -167,16 +184,21 @@ async function scheduleInsightRefresh(userId, {
     const id = String(userId);
     if (markAsPending) await markPending(id, redis);
     if (client && url) {
+        const claimed = await claimQueued(id, redis);
+        if (claimed === false) return 'already_queued'; // that job will read this write
         try {
             await client.publishJSON({
                 url,
                 body: { userId: id, reason },
                 delay: SEND_DELAY_SECONDS,
-                deduplicationId: `insight-today-${id}-${Math.floor(now / DEDUP_WINDOW_MS)}`,
+                // With Redis the queued marker decides (one id per job); without
+                // it, QStash keeps one job per user per 10 s window.
+                deduplicationId: claimed ? `insight-today-${id}-${now}` : `insight-today-${id}-${Math.floor(now / DEDUP_WINDOW_MS)}`,
                 retries: 2,
             });
             return 'queued';
         } catch (err) {
+            if (claimed) await clearQueued(id, redis);
             logger.warn(`[InsightRefresh] queue failed for user ${id}, running here: ${err.message}`);
         }
     }

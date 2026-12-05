@@ -15,20 +15,58 @@ const quiet = { error() {}, warn() {} };
 
 // ── scheduling ─────────────────────────────────────────────────────────────
 
-test('queued through QStash: 5 s later, retried, one job per user per 10 s window', async () => {
+test('queued through QStash, no Redis: 5 s later, retried, one job per user per 10 s window', async () => {
     const sent = [];
     const client = { publishJSON: async (msg) => { sent.push(msg); } };
     const url = 'https://api.example.test/api/insights/internal/refresh-today';
     const t = 1_700_000_000_000;
-    assert.equal(await scheduleInsightRefresh(USER, { client, url, now: t }), 'queued');
-    await scheduleInsightRefresh(USER, { client, url, now: t + 4000 });
-    await scheduleInsightRefresh(USER, { client, url, now: t + 12000 });
+    assert.equal(await scheduleInsightRefresh(USER, { client, url, now: t, redis: null }), 'queued');
+    await scheduleInsightRefresh(USER, { client, url, now: t + 4000, redis: null });
+    await scheduleInsightRefresh(USER, { client, url, now: t + 12000, redis: null });
     assert.equal(sent[0].url, url);
     assert.deepEqual(sent[0].body, { userId: USER, reason: 'data' });
     assert.equal(sent[0].delay, 5);
     assert.equal(sent[0].retries, 2);
     assert.equal(sent[0].deduplicationId, sent[1].deduplicationId); // same window: QStash keeps one
     assert.notEqual(sent[0].deduplicationId, sent[2].deduplicationId); // next window: a new job
+});
+
+// A tiny in-memory Redis for the queued marker.
+function fakeRedis() {
+    const store = new Map();
+    return {
+        store,
+        set: async (k, v, ...opts) => { if (opts.includes('NX') && store.has(k)) return null; store.set(k, v); return 'OK'; },
+        get: async (k) => store.get(k) ?? null,
+        getdel: async (k) => { const v = store.get(k) ?? null; store.delete(k); return v; },
+        del: async (k) => { store.delete(k); return 1; },
+        exists: async (k) => (store.has(k) ? 1 : 0),
+    };
+}
+
+test('with Redis (5 Dec race fix): writes before the job starts share it; a write after it started queues a new one', async () => {
+    const sent = [];
+    const client = { publishJSON: async (msg) => { sent.push(msg); } };
+    const url = 'https://api.example.test/api/insights/internal/refresh-today';
+    const redis = fakeRedis();
+    const t = 1_700_000_000_000;
+    assert.equal(await scheduleInsightRefresh(USER, { client, url, now: t, redis }), 'queued');
+    assert.equal(await scheduleInsightRefresh(USER, { client, url, now: t + 2000, redis }), 'already_queued'); // job not started: it will read this write
+    assert.equal(sent.length, 1);
+    await runTodayRefresh(USER, { refresh: async () => ({}), redis }); // the job runs (and reads the data)
+    // Same 10 s window as the first write: the old dedup id would have dropped this one.
+    assert.equal(await scheduleInsightRefresh(USER, { client, url, now: t + 8000, redis }), 'queued');
+    assert.equal(sent.length, 2);
+    assert.notEqual(sent[0].deduplicationId, sent[1].deduplicationId);
+});
+
+test('with Redis: queue down -> marker freed and the refresh runs here', async () => {
+    const redis = fakeRedis();
+    const local = [];
+    const down = { publishJSON: async () => { throw new Error('qstash down'); } };
+    assert.equal(await scheduleInsightRefresh(USER, { client: down, url: 'https://x.test/p', redis, runLocal: (id) => local.push(id), logger: quiet }), 'local');
+    assert.equal(redis.store.has(`queued:insight-today:${USER}`), false);
+    assert.deepEqual(local, [USER]);
 });
 
 test('no QStash / no public URL / queue down -> runs in this process; no user -> nothing', async () => {
