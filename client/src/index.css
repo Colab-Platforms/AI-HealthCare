@@ -1316,3 +1316,21 @@ html.lenis, html.lenis body { height: auto; }
 @font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Medium.otf') format('opentype'); font-weight: 500; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
 @font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Semibold.otf') format('opentype'); font-weight: 600; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
 @font-face { font-family: 'Founders Grotesk'; src: url('/fonts/brand/FoundersGrotesk-Bold.otf') format('opentype'); font-weight: 700; font-style: normal; font-display: swap; ascent-override: 81.5%; descent-override: 18.5%; line-gap-override: 0%; }
+
+
+/* ── Home page, phones only: sizes from the mobile Figma (402px frame). The section
+   components set desktop sizes inline; these win only below 768px. ── */
+@media (max-width: 767px) {
+  .tkm-eyebrow-wide { display: flex !important; width: 100%; font-size: 12.5px !important; letter-spacing: 0.24em !important; padding-top: 0.85em !important; padding-bottom: 0.85em !important; }
+  .tkm-plead { font-size: 15px !important; line-height: 1.3 !important; }
+  .tkm-ptitle { font-size: 19px !important; font-weight: 400 !important; }
+  .tkm-ptext { font-size: 13.5px !important; line-height: 1.3 !important; }
+  .tkm-ftitle { font-size: 24px !important; letter-spacing: -0.02em !important; }
+  .tkm-ftext { font-size: 17px !important; line-height: 1.3 !important; color: #6B7280 !important; }
+  .tkm-rtitle { font-size: 32px !important; line-height: 1.08 !important; }
+  .tkm-rsub { font-size: 15px !important; line-height: 1.35 !important; max-width: 18em; margin-left: auto; margin-right: auto; }
+  .tkm-ctitle { font-size: 32px !important; line-height: 1.05 !important; }
+  .tkm-crow { font-size: 14.5px !important; }
+  .tkm-faqq { font-size: 18px !important; line-height: 1.25 !important; }
+  .tkm-faqa { font-size: 15px !important; line-height: 1.45 !important; }
+}
