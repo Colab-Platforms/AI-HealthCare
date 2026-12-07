@@ -7,35 +7,13 @@ import { HeroIntro, HealthHub, SharpenScroll, CtaOrbit } from "./TakeHomeMotion"
 import { TYPE, INK, DIATYPE, EXPANDED } from "./takeType";
 import RiseText from "./TakeText";
 import TakeNav from "./TakeNav";
+import { StoreButton, APP_STORE_URL, PLAY_STORE_URL } from "./StoreButtons";
 
 /* Take Health home page: light hero with the app phone and floating insight cards.
    All images are in /public/hero and /public/updated-landing. */
 
 const BLUE = "#1E48B9";
 const display = { fontFamily: DIATYPE, fontStretch: EXPANDED };
-
-// Official TAKE Health app listings (same links as the old landing page and the SEO data)
-const APP_STORE_URL = "https://apps.apple.com/in/app/take-health/id6809424667";
-const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.takehealth.app&hl=en_IN";
-
-/** Opens the store listing in a new tab. */
-function StoreButton({ icon, small, big, href }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`${small} ${big}`}
-      className="group flex items-center gap-3.5 h-14 min-w-[168px] pl-5 pr-6 rounded-[14px] bg-[#03030F] text-white hover:bg-[#1E48B9] hover:-translate-y-0.5 active:scale-95 transition-[background-color,transform] duration-300 shadow-[0_10px_24px_-12px_rgba(11,13,28,0.8)] hover:shadow-[0_12px_26px_-10px_rgba(30,72,185,0.7)] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1E48B9]/30"
-    >
-      <img src={icon} alt="" className="h-[22px] w-auto" />
-      <span className="text-left leading-none">
-        <span className="block text-[10.5px] font-medium uppercase tracking-[0.02em] text-white/90">{small}</span>
-        <span className="block mt-1 text-[17px] font-semibold tracking-[-0.01em]">{big}</span>
-      </span>
-    </a>
-  );
-}
 
 /* Floating card wrapper: gentle bob, still when the user prefers reduced motion.
    The card is promoted to its own GPU layer (will-change: transform) so it moves as one
@@ -148,7 +126,7 @@ function Longevity() {
         src="/hero/longevity-cutout.webp"
         alt="A woman with grey hair, eyes closed, enjoying the sun against a blue sky"
         loading="lazy"
-        className="md:hidden absolute bottom-0 left-[-51%] w-[192%] max-w-none h-auto origin-bottom"
+        className="md:hidden absolute bottom-0 left-[-59%] w-[192%] max-w-none h-auto origin-bottom"
         {...(reduce ? {} : { initial: { scale: 1.08, y: 20 }, whileInView: { scale: 1, y: 0 }, viewport: { once: true }, transition: { duration: 2, ease: "easeOut" } })}
       />
       <div className="max-md:hidden absolute inset-0">
