@@ -805,9 +805,11 @@ exports.register = async (req, res) => {
   try {
     const { name, password, role, profile, nutritionGoal, otp, device_id } = req.body;
     const email = req.body.email?.toLowerCase().trim();
-    // Required. Saved unverified here: signup verifies the email (OTP below);
-    // the phone is verified in onboarding via /phone/verify-otp + /phone/verify.
-    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone);
+    // Optional here (mandatory in /register-otp). If given: validated, saved as
+    // 10 digits and unverified — the phone is verified in onboarding via
+    // /phone/verify-otp + /phone/verify.
+    const hasPhone = req.body.phone != null && String(req.body.phone).trim() !== '';
+    const phone = hasPhone ? phoneOtpService.normalizeIndianMobile(req.body.phone) : null;
     const state = (req.body.state ?? profile?.state ?? req.body.foodPreferences?.state ?? '')
       .toString().trim() || null;
 
@@ -823,7 +825,7 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: 'You must agree to the Privacy Policy and Terms of Service to create an account' });
     }
 
-    if (!phone) {
+    if (hasPhone && !phone) {
       return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
     }
 
@@ -837,8 +839,10 @@ exports.register = async (req, res) => {
     // Check if user exists by email or phone - with extended timeout for Vercel
     let existingUser = null;
     try {
+      // Phone condition only when one was given: { phone: null } would match
+      // every user without a phone and wrongly report "already exists".
       existingUser = await User.findOne({
-        $or: [{ email }, { phone }]
+        $or: [{ email }, ...(phone ? [{ phone }] : [])]
       }).maxTimeMS(30000);
     } catch (dbError) {
       console.error('Database error checking existing user:', dbError.message);
@@ -893,7 +897,7 @@ exports.register = async (req, res) => {
       user = await User.create({
         name,
         email,
-        phone,
+        phone: phone || undefined, // left out entirely when not given
         password,
         role: userRole,
         isEmailVerified: true,

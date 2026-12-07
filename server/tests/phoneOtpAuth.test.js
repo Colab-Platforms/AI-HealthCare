@@ -186,7 +186,7 @@ test('an access token is not accepted as a verification token', () => {
 
 const SIGNUP = { name: 'A', email: 'a@b.com', password: 'secret1', phone: PHONE, privacyPolicyAccepted: true, otp: '123456' };
 
-test('register: name, email, password and phone are all required', async (t) => {
+test('register: name, email and password required; an invalid phone is rejected', async (t) => {
   for (const missing of ['name', 'email', 'password']) {
     const body = { ...SIGNUP };
     delete body[missing];
@@ -194,9 +194,29 @@ test('register: name, email, password and phone are all required', async (t) => 
     assert.equal(r.status, 400, `missing ${missing}`);
     assert.match(r.body.message, /Name, email, and password are required/);
   }
-  const r = await run(auth.register, { ...SIGNUP, phone: undefined });
+  const r = await run(auth.register, { ...SIGNUP, phone: '12345' });
   assert.equal(r.status, 400);
   assert.equal(r.body.code, 'INVALID_PHONE');
+});
+
+test('register: phone optional — no phone is fine, and the duplicate check skips phone', async (t) => {
+  const findUser = t.mock.method(User, 'findOne', findOneReturning(null));
+  t.mock.method(require('../models/WaitlistUserEmail'), 'findOne', async () => null);
+  t.mock.method(Otp, 'findOne', async () => ({ _id: 'e1', email: 'a@b.com', code: '123456' }));
+  t.mock.method(Otp, 'deleteOne', async () => ({}));
+  let created;
+  t.mock.method(User, 'create', async (doc) => { created = doc; throw new Error('stop'); });
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+
+  const body = { ...SIGNUP };
+  delete body.phone;
+  const r = await run(auth.register, body);
+
+  assert.equal(r.status, 500); // the 'stop' after User.create
+  assert.deepEqual(findUser.mock.calls[0].arguments[0], { $or: [{ email: 'a@b.com' }] });
+  assert.equal(created.phone, undefined);
+  assert.equal(created.isPhoneVerified, false);
 });
 
 test('register: email OTP still required', async (t) => {
