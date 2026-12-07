@@ -42,6 +42,23 @@ test('signup OTP: email sent -> 200', async (t) => {
   assert.equal(r.body.success, true);
 });
 
+test('signup OTP: phone optional — no phone -> 200, duplicate check on email only', async (t) => {
+  const findUser = t.mock.method(User, 'findOne', async () => null);
+  t.mock.method(Otp, 'findOneAndUpdate', async () => ({}));
+  t.mock.method(emailService, 'sendVerificationCode', async () => ({ success: true }));
+  const r = await run(auth.requestRegistrationOtp, { email: 'a@b.com', name: 'A' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(findUser.mock.calls[0].arguments[0], { $or: [{ email: 'a@b.com' }] });
+});
+
+test('signup OTP: invalid phone -> 400 INVALID_PHONE, no email sent', async (t) => {
+  const sent = t.mock.method(emailService, 'sendVerificationCode', async () => ({ success: true }));
+  const r = await run(auth.requestRegistrationOtp, { email: 'a@b.com', name: 'A', phone: '12345' });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, 'INVALID_PHONE');
+  assert.equal(sent.mock.callCount(), 0);
+});
+
 test('forgot password: email failure -> 503', async (t) => {
   t.mock.method(User, 'findOne', async () => ({ email: 'a@b.com', name: 'A', save: async () => {} }));
   t.mock.method(emailService, 'sendPasswordResetCode', async () => SMTP_DOWN);

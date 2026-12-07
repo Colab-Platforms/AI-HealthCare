@@ -432,12 +432,19 @@ exports.requestRegistrationOtp = async (req, res) => {
   try {
     const { name } = req.body;
     const email = req.body.email?.toLowerCase().trim();
-    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone);
     if (!email) return res.status(400).json({ message: 'Email is required' });
-    if (!phone) return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
 
-    // Check if user already exists (by email or phone)
-    const existingUser = await User.findOne({ $or: [{ email }, { phone }] });
+    // Phone is optional; if given it must be valid (checked here so a bad or
+    // taken number fails before the email code is sent).
+    const hasPhone = req.body.phone != null && String(req.body.phone).trim() !== '';
+    const phone = hasPhone ? phoneOtpService.normalizeIndianMobile(req.body.phone) : null;
+    if (hasPhone && !phone) {
+      return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
+    }
+
+    // Check if user already exists (by email or phone). Phone condition only
+    // when one was given: { phone: null } would match every user without a phone.
+    const existingUser = await User.findOne({ $or: [{ email }, ...(phone ? [{ phone }] : [])] });
     if (existingUser) {
       const conflictField = existingUser.email === email ? 'email' : 'phone number';
       return res.status(400).json({ message: `An account with this ${conflictField} already exists` });
@@ -805,7 +812,7 @@ exports.register = async (req, res) => {
   try {
     const { name, password, role, profile, nutritionGoal, otp, device_id } = req.body;
     const email = req.body.email?.toLowerCase().trim();
-    // Optional here (mandatory in /register-otp). If given: validated, saved as
+    // Optional (also in /register-otp). If given: validated, saved as
     // 10 digits and unverified — the phone is verified in onboarding via
     // /phone/verify-otp + /phone/verify.
     const hasPhone = req.body.phone != null && String(req.body.phone).trim() !== '';
