@@ -43,7 +43,7 @@ export function SEO({ pageName, overrides = {} }) {
   const openGraphImage =
     resolveOpenGraphImage(overrides?.image) ||
     resolveOpenGraphImage(seo.image) ||
-    `${siteUrl}/og-home.jpg`;
+    `${siteUrl}/og-home.jpg?v=2`;
 
   const canonical = seo.canonical || null;
   const structuredData = buildStructuredData(siteUrl);

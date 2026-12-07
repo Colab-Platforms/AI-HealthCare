@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { motion, useInView, useMotionValue, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import { TYPE, INK, DIATYPE, EXPANDED } from "./takeType";
 import RiseText from "./TakeText";
@@ -99,11 +98,18 @@ export function HealthHub() {
 
   return (
     <section ref={ref} className="bg-white py-20 md:py-28 px-5 overflow-hidden">
-      <RiseText as="h2" style={{ ...TYPE.sectionTitle, color: INK }} className="text-center">
-        Your Health Hub
-        <br />
-        <span style={{ color: "#1E2FD8" }}>Reimagined</span>
-      </RiseText>
+      {desk ? (
+        <RiseText as="h2" style={{ ...TYPE.sectionTitle, color: INK }} className="text-center">
+          Your Health Hub
+          <br />
+          <span style={{ color: "#1E2FD8" }}>Reimagined</span>
+        </RiseText>
+      ) : (
+        // Phone design: its own headline
+        <RiseText as="h2" style={{ ...TYPE.sectionTitle, color: INK }} className="text-left">
+          The Human Touch That Completes <span style={{ color: "#1E2FD8" }}>The Loop</span>
+        </RiseText>
+      )}
 
       <div className={`relative mx-auto ${desk ? "mt-10 w-[min(34vw,660px)]" : "mt-24 mb-16 w-[64vw]"} aspect-[1.25]`}>
         <motion.div
@@ -121,6 +127,26 @@ export function HealthHub() {
         {cards.map((c) => (
           <HubCard key={c.src} card={c} p={p} reduce={reduce} />
         ))}
+        {/* Phone design: what the human touch includes, top right beside the doctor card */}
+        {!desk && (
+          <ul className="absolute left-[60%] -top-[16%] w-[44vw] space-y-2 z-30">
+            {["24/7 Access", "Licensed Professionals", "Secure & Private"].map((t, i) => (
+              <motion.li
+                key={t}
+                initial={reduce ? false : { opacity: 0, x: 12 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.5, delay: 0.3 + i * 0.1 }}
+                className="flex items-center gap-2 text-[12px] font-medium text-[#0B0D1C]"
+              >
+                <span aria-hidden="true" className="w-4 h-4 shrink-0 rounded-full bg-[#1E2FD8] grid place-items-center">
+                  <svg viewBox="0 0 12 12" className="w-2.5 h-2.5" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2 5 8.5l4.5-5" /></svg>
+                </span>
+                {t}
+              </motion.li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* A box the same width as the photo stage; inside it the text is indented 16% (the blue
@@ -155,9 +181,10 @@ export function SharpenScroll() {
   const titleScale = useTransform(p, [0, 0.26], [1, 0.86]);
   const handOpacity = useTransform(p, [0.58, 0.72], [0, 1]);
   const tubeOpacity = useTransform(p, [0.26, 0.36], [0, 1]);
-  const tubeTop = useTransform(p, [0.26, 0.58, 0.76], ["10%", "10%", "31.6%"]);
+  // Phones (Figma mobile frame 2): a smaller tube, tilted 20deg, centred in the space under the text.
+  const tubeTop = useTransform(p, [0.26, 0.58, 0.76], desk ? ["10%", "10%", "31.6%"] : ["24%", "24%", "31.6%"]);
   const tubeLeft = useTransform(p, [0.26, 0.58, 0.76], ["55%", "55%", "49.75%"]);
-  const tubeHeight = useTransform(p, [0.26, 0.58, 0.76], ["74%", "74%", "39%"]);
+  const tubeHeight = useTransform(p, [0.26, 0.58, 0.76], desk ? ["74%", "74%", "39%"] : ["56%", "56%", "39%"]);
   const tubeRotate = useTransform(p, [0.26, 0.58, 0.76], [-24, -20, 0]);
   const tubeY = useTransform(p, [0.26, 0.4], [60, 0]);
   const leftOpacity = useTransform(p, desk ? [0.32, 0.42, 0.56, 0.64] : [0.32, 0.4, 0.5, 0.56], [0, 1, 1, 0]);
@@ -177,8 +204,9 @@ export function SharpenScroll() {
         <div
           className="absolute bottom-0 left-1/2 -translate-x-1/2"
           // Fit the hand photo to the screen height (never cropped at the top), so the tube on the
-          // fingertip stays below the menu bar. Phones get a wider box so the hand stays large.
-          style={{ width: `min(160vw, calc(var(--tk-vh) * ${HAND_RATIO}))`, aspectRatio: `${HAND_RATIO}` }}
+          // fingertip stays below the menu bar. On phones the box is 2.7x the screen width so the
+          // hand and tube are large and fill the space under the text (the sides just crop off).
+          style={{ width: `min(${desk ? 160 : 270}vw, calc(var(--tk-vh) * ${HAND_RATIO}))`, aspectRatio: `${HAND_RATIO}` }}
         >
           <motion.img src="/hero/sharpen-hand.webp" alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 w-full h-full" style={{ opacity: handOpacity, y: "3%" }} />
           {/* Tube in front of the hand, its red end resting on the thumb tip */}
@@ -192,35 +220,36 @@ export function SharpenScroll() {
           <motion.p
             aria-hidden="true"
             style={{ ...display, opacity: titleOpacity, scale: titleScale }}
-            className="tk-silver text-center px-5 text-[40px] md:text-[6vw] font-medium tracking-tight"
+            className="tk-silver text-center px-5 text-[clamp(28px,8vw,36px)] leading-[1.15] md:leading-normal md:text-[6vw] font-medium tracking-tight"
           >
-            Sharpen : Coming Soon
+            Sharpen :<br className="md:hidden" /> Coming Soon
           </motion.p>
         </motion.div>
 
         {/* Copy */}
         <motion.div
           style={{ opacity: leftOpacity, y: leftY }}
-          className={desk ? "absolute left-[7%] top-[36%] max-w-[min(30vw,520px)]" : "absolute inset-x-6 top-[9%] text-center"}
+          className={desk ? "absolute left-[7%] top-[36%] max-w-[min(30vw,520px)]" : "absolute left-[12%] right-[8%] top-[max(13%,100px)] text-left"}
         >
-          <p style={{ ...TYPE.sharpenLead, color: INK }}>
+          <p style={{ ...TYPE.sharpenLead, color: INK, ...(desk ? {} : { fontSize: "clamp(16px,4.6vw,19px)", lineHeight: 1.2, fontWeight: 600 }) }}>
             Your watch knows how you slept.
             <br />
             Your blood knows why.
           </p>
-          <motion.p className="mt-[0.9em]" style={{ ...TYPE.sharpenText, color: "#4B5060", y: leftY2, opacity: leftO2 }}>
+          <motion.p className="mt-[0.9em]" style={{ ...TYPE.sharpenText, color: desk ? "#4B5060" : INK, y: leftY2, opacity: leftO2, ...(desk ? {} : { fontSize: "clamp(15px,4.2vw,17px)", lineHeight: 1.3 }) }}>
             See how your markers move over time, all in the TAKE app.
           </motion.p>
         </motion.div>
 
         <motion.div
           style={{ opacity: rightOpacity, y: rightY }}
-          className={desk ? "absolute left-[58%] top-[33%] max-w-[min(32vw,520px)]" : "absolute inset-x-6 top-[9%] text-center"}
+          className={desk ? "absolute left-[58%] top-[33%] max-w-[min(32vw,520px)]" : "absolute left-[12%] right-[17%] top-[max(13%,100px)] text-left"}
         >
-          <p style={{ ...TYPE.sharpenBook, color: INK }}>Book your blood test in the app. Pick a slot, and we collect your sample.</p>
-          <Link to="/waitlist" className="mt-6 inline-grid place-items-center px-[1.2em] py-[0.55em] rounded-full text-white hover:scale-105 active:scale-95 transition-transform" style={{ ...TYPE.sharpenButton, backgroundColor: BLUE }}>
-            Join the waitlist
-          </Link>
+          <p style={{ ...TYPE.sharpenBook, color: INK, ...(desk ? {} : { fontSize: "clamp(24px,6.8vw,30px)", lineHeight: 1.08, letterSpacing: "-0.03em" }) }}>Book your blood test in the app. Pick a slot, and we collect your sample.</p>
+          {/* Status label, not a button: blood test booking isn't available yet, so nothing happens on click */}
+          <span className="mt-6 inline-grid place-items-center px-[1.2em] py-[0.55em] max-md:px-6 max-md:h-11 max-md:py-0 rounded-full text-white cursor-default select-none" style={{ ...TYPE.sharpenButton, backgroundColor: BLUE, ...(desk ? {} : { fontSize: 15 }) }}>
+            Coming Soon
+          </span>
         </motion.div>
       </div>
       <style>{`
@@ -235,12 +264,12 @@ export function SharpenScroll() {
 /* ── Closing CTA: photos burst out from behind the headline ───── */
 // Each photo first tries /hero/cta-<key>.webp (export these from Figma), then a stand-in.
 const CTA_TILES = [
-  { key: "biology", label: "Understand your biology", fallback: "/updated-landing/hitw-bg-1.png", pos: "object-[62%_30%]", desk: [32, 13, -9], mob: [18, 11, -9] },
-  { key: "nourish", label: "Nourish Yourself", fallback: "/hero/fruit-bowl.webp", pos: "object-center", desk: [67, 13, 8], mob: [50, 7, 6] },
-  { key: "moving", label: "Keep moving", fallback: "/assets/landing/movement.png", pos: "object-[55%_30%]", desk: [12, 50, -7], mob: [82, 11, 8] },
-  { key: "recovery", label: "Make room for recovery", fallback: "/hero/longevity.webp", pos: "object-[50%_25%]", desk: [88, 53, 7], mob: [18, 89, 7] },
-  { key: "numbers", label: "Know your numbers", fallback: "/hero/blood-hand.webp", pos: "object-center", desk: [30, 86, -8], mob: [50, 93, -6] },
-  { key: "intention", label: "Choose with intention", fallback: "/hero/capsule-woman.webp", pos: "object-[82%_40%]", desk: [70, 84, 6], mob: [82, 89, -8] },
+  { key: "biology", label: "Understand your biology", fallback: "/updated-landing/hitw-bg-1.png", pos: "object-[62%_30%]", desk: [32, 13, -9], mob: [27, 14, -10] },
+  { key: "nourish", label: "Nourish Yourself", fallback: "/hero/fruit-bowl.webp", pos: "object-center", desk: [67, 13, 8], mob: [71, 13, 10] },
+  { key: "moving", label: "Keep moving", fallback: "/assets/landing/movement.png", pos: "object-[55%_30%]", desk: [12, 50, -7], mob: null },
+  { key: "recovery", label: "Make room for recovery", fallback: "/hero/longevity.webp", pos: "object-[50%_25%]", desk: [88, 53, 7], mob: null },
+  { key: "numbers", label: "Know your numbers", fallback: "/hero/blood-hand.webp", pos: "object-center", desk: [30, 86, -8], mob: [27, 86, -10] },
+  { key: "intention", label: "Choose with intention", fallback: "/hero/capsule-woman.webp", pos: "object-[82%_40%]", desk: [70, 84, 6], mob: [72, 83, 13] },
 ];
 
 // Matches the Figma CTA frames. Start: the headline is already showing and the six photos are
@@ -261,7 +290,7 @@ function CtaTile({ t, i, play, desk, reduce }) {
       transition={{ delay: 0.2 + i * 0.07, type: "spring", stiffness: 60, damping: 15, mass: 0.9 }}
     >
       <motion.div
-        className="w-[clamp(70px,12.2vw,235px)] aspect-square rounded-[18px] md:rounded-[24px] overflow-hidden bg-slate-100 shadow-[0_18px_40px_-18px_rgba(11,13,28,0.45)]"
+        className="w-[33vw] max-w-[170px] md:max-w-none md:w-[clamp(70px,12.2vw,235px)] aspect-square rounded-[16px] md:rounded-[24px] overflow-hidden bg-slate-100 shadow-[0_18px_40px_-18px_rgba(11,13,28,0.45)]"
         whileHover={reduce ? undefined : { scale: 1.08, rotate: -r }}
       >
         <motion.img
@@ -279,7 +308,7 @@ function CtaTile({ t, i, play, desk, reduce }) {
         initial={reduce ? false : { opacity: 0, y: 6 }}
         animate={play ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
         transition={{ duration: 0.45, delay: 0.9 + i * 0.06 }}
-        className="mt-2 max-w-[9em] text-center text-[10px] md:text-[clamp(12px,1.15vw,22px)] font-semibold leading-tight text-[#0B0D1C]"
+        className="mt-1.5 md:mt-2 max-w-[9em] text-center text-[11px] md:text-[clamp(12px,1.15vw,22px)] font-semibold leading-tight text-[#0B0D1C]"
       >
         {t.label}
       </motion.figcaption>
@@ -296,8 +325,9 @@ export function CtaOrbit() {
   const play = reduce || inView;
 
   return (
-    <section ref={ref} className="relative bg-white overflow-hidden h-[min(760px,calc(var(--tk-vh)+80px))] min-h-[620px] md:h-[clamp(720px,80vw,1300px)] md:min-h-[720px]">
-      {CTA_TILES.map((t, i) => (
+    <section ref={ref} className="relative bg-white overflow-hidden h-[min(168vw,800px)] min-h-[600px] md:h-[clamp(720px,80vw,1300px)] md:min-h-[720px]">
+      {/* Phones show four photos (mob: null = desktop only) */}
+      {CTA_TILES.filter((t) => desk || t.mob).map((t, i) => (
         <CtaTile key={t.key} t={t} i={i} play={play} desk={desk} reduce={reduce} />
       ))}
       <motion.div
@@ -308,21 +338,24 @@ export function CtaOrbit() {
         className="absolute inset-0 z-10 grid place-items-center px-6 pointer-events-none"
       >
         <div className="text-center max-w-[min(720px,90vw)] pointer-events-auto">
-          <RiseText as="h2" style={{ ...TYPE.ctaTitle, color: INK }} className="mx-auto max-w-[12.5em]" stagger={0.045}>
+          <RiseText as="h2" style={{ ...TYPE.ctaTitle, color: INK, ...(desk ? {} : { fontSize: "clamp(22px,6.5vw,32px)", lineHeight: 1.12 }) }} className="mx-auto max-w-[15em] md:max-w-[12.5em]" stagger={0.045}>
             More good years start with how you care for your health today
           </RiseText>
-          <p className="mt-[clamp(14px,1.6vw,30px)] text-[14px] md:text-[clamp(15px,1.562vw,30px)] leading-[1.4] text-[#4B5060]" style={{ fontFamily: TYPE.problemText.fontFamily }}>
+          <p className="mt-[clamp(14px,1.6vw,30px)] max-md:mt-5 text-[clamp(15px,4.3vw,19px)] md:text-[clamp(15px,1.562vw,30px)] leading-[1.4] text-[#4B5060]" style={{ fontFamily: TYPE.problemText.fontFamily }}>
             Take a more intentional approach
             <br />
             to the years ahead.
           </p>
-          <Link
-            to="/waitlist"
-            className="tk-sweep relative overflow-hidden mt-[clamp(24px,2.6vw,50px)] inline-grid place-items-center h-12 md:h-[clamp(48px,3.95vw,76px)] px-8 md:px-[clamp(32px,2.5vw,48px)] rounded-full text-white text-[14px] md:text-[clamp(15px,1.562vw,30px)] font-bold shadow-[0_12px_26px_-10px_rgba(30,47,216,0.7)] hover:scale-105 active:scale-95 transition-transform"
+          {/* Opens the TAKE Health app on Google Play in a new tab */}
+          <a
+            href="https://play.google.com/store/apps/details?id=com.takehealth.app&hl=en_IN"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tk-sweep relative overflow-hidden mt-[clamp(24px,2.6vw,50px)] max-md:mt-8 inline-grid place-items-center h-[50px] md:h-[clamp(48px,3.95vw,76px)] px-10 md:px-[clamp(32px,2.5vw,48px)] rounded-full text-white text-[15px] md:text-[clamp(15px,1.562vw,30px)] font-bold shadow-[0_12px_26px_-10px_rgba(30,47,216,0.7)] hover:scale-105 active:scale-95 transition-transform"
             style={{ backgroundColor: "#1E48B9" }}
           >
             Download Take Health
-          </Link>
+          </a>
         </div>
       </motion.div>
     </section>

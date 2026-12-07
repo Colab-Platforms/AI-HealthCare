@@ -38,7 +38,7 @@ export const TYPE = {
   // Longevity is a full-width 1920x923 photo frame, so its text stays at full Figma size (scale 1)
   longevityTitle: t(DIATYPE, 500, 56, 26, 1.1, 0, 1),
   longevitySub: t(DIATYPE, 500, 48, 22, 1.1, 0, 1),
-  habit: t(DIATYPE, 500, 33.6, 15, 1.5, -0.5, 1),
+  habit: t(DIATYPE, 500, 33.6, 12, 1.5, -0.5, 1),
   // Problem cards (Figma: title ~48px Medium, text ~22px)
   problemTitle: t(FOUNDERS, 500, 48, 22, 1.05),
   problemText: t(FOUNDERS, 400, 22, 13, 1.3),
@@ -59,8 +59,8 @@ export const TYPE = {
   supportText: t(FOUNDERS, 400, 32, 15, 1.2),
   compareTitle: t(DIATYPE, 500, 56.22, 28, 51.11 / 56.22, -1.41),
   // Row labels are Regular in the design; the short answers and headings are Medium
-  compareRow: t(FOUNDERS, 400, 19.2, 11, 22.23 / 19.2),
-  compareHead: t(FOUNDERS, 500, 25.6, 12, 1),
+  compareRow: t(FOUNDERS, 400, 19.2, 12, 22.23 / 19.2),
+  compareHead: t(FOUNDERS, 500, 25.6, 13, 1),
   loopTitle: { ...t(DIATYPE, 700, 80, 30, 1.1), textTransform: "capitalize" },
   // Lead-in "This is continuous health intelligence:" is Medium 500; the rest is Regular 400
   loopText: t(FOUNDERS, 400, 40, 14, 1),
