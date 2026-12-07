@@ -193,7 +193,7 @@ test('graph LOG: "2 glass paani aur 3 cigarette" -> shown for yes / no; "haan" s
     const r = await t.send('maine 2 glass paani piya aur 3 cigarette pi', CLS({ activityLogs: logs, replyMode: 'chat' }));
     const confirm = r.events.find((e) => e.type === 'activity_log_confirm');
     assert.deepEqual(confirm.entries.map((e) => e.label), ['Water: 2 glasses (500 ml)', 'Cigarettes: 3']);
-    assert.match(r.data, /log them in the app \(yes \/ no\)/);
+    assert.match(r.data, /whether to log them in the app, with \(yes \/ no\)/);
     assert.equal(t.svc.calls.length, 0); // nothing saved before yes
 
     const answersBefore = t.calls.answer;

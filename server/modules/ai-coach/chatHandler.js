@@ -34,6 +34,7 @@ function defaultDeps() {
         mealPrefTools: createMealPrefTools(),
         foodLogTools: createFoodLogTools(),
         activityLogTools: createActivityLogTools(),
+        healthLogTools: require('./tools/healthLogTools').createHealthLogTools(),
         client: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
         getProfileContext,
         getTargets,

@@ -6,6 +6,7 @@ const { computeCompleteness } = require('./completeness');
 const { buildSafetyConstraints, foodRulesText, exerciseRulesText } = require('./safetyConstraints');
 const { ageFrom } = require('./profileFacts');
 const { labFacts, labSummaryLines } = require('./activityGuard/labRules');
+const { vitalFacts, vitalSummaryLines } = require('./activityGuard/vitalRules');
 
 // The read side of the health profile.
 //
@@ -158,6 +159,14 @@ function buildContext(doc, now = new Date()) {
     ctx.labs = labLines;
     if (labLines.length) {
         lines.push(`Lab results from the user's own reports (out of range only; never suggest the opposite of these, never diagnose, say "ask your doctor" for anything medical):\n${labLines.map((l) => `- ${l}`).join('\n')}`);
+    }
+    // Home BP / sugar readings (HealthProfile.vitalFindings, 7 Dec): the same
+    // lines the diet plan gets, so chat and plan say the same thing. Stale
+    // readings (14 days, HbA1c 6 months) are dropped by vitalFacts.
+    const vitalLines = vitalSummaryLines(vitalFacts(doc, now));
+    ctx.vitals = vitalLines;
+    if (vitalLines.length) {
+        lines.push(`Home readings the user logged (a pattern, not a diagnosis; never say they "have" hypertension or diabetes unless it is in Conditions; suggest checking with a doctor):\n${vitalLines.map((l) => `- ${l}`).join('\n')}`);
     }
     ctx.summary = lines.join('\n');
     // The same safety rules the meal plan uses (services/safetyConstraints).

@@ -2,7 +2,6 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
 const HealthMetric = require('../models/HealthMetric');
-const ActivityLog = require('../models/ActivityLog');
 const cache = require('../utils/cache');
 const { checkVitalReading } = require('../utils/vitalReading');
 const { rebuildVitalFindingsSafe } = require('../modules/health-profile/services/vitalFindings');
@@ -73,77 +72,10 @@ router.post('/profile-questions/:key', protect, async (req, res) => {
 // Log a new health metric
 router.post('/', protect, async (req, res) => {
     try {
-        const { type, value, unit, readingContext, recordedAt, notes } = req.body;
-
-        console.log('Logging metric:', { userId: req.user._id, type, value, unit, readingContext });
-
-        // Validate required fields
-        if (!type || value === undefined || !unit) {
-            return res.status(400).json({
-                message: 'Missing required fields: type, value, unit'
-            });
-        }
-        const check = checkVitalReading(type, req.body);
-        if (!check.ok) return res.status(400).json({ code: 'INVALID_READING', message: check.message });
-
-        // Weight: the one weight writer (graph + HealthProfile weight + BMI +
-        // goal). This route used to save only the graph entry, so the profile
-        // kept the old weight and calories / BMI were built on it (4 Dec).
-        if (type === 'weight') {
-            const { metric } = await require('../services/weightLogService')
-                .logWeight({ userId: req.user._id, weightKg: check.reading.value, date: recordedAt, notes });
-            return res.status(201).json(metric);
-        }
-
-        // Create new metric
-        const metric = new HealthMetric({
-            userId: req.user._id,
-            type,
-            value: check.reading.value,
-            unit: check.reading.unit,
-            systolic: check.reading.systolic,
-            diastolic: check.reading.diastolic,
-            readingContext,
-            recordedAt: recordedAt ? new Date(recordedAt) : Date.now(),
-            notes
-        });
-
-        console.log('Saving metric to database...');
-        const savedMetric = await metric.save({ maxTimeMS: 30000 });
-        console.log('Metric saved successfully:', savedMetric._id);
-        if (VITAL_TYPES.has(type)) await rebuildVitalFindingsSafe(req.user._id); // HealthProfile.vitalFindings
-
-        // Log activity for glucose readings
-        if (type === 'blood_sugar') {
-            try {
-                await ActivityLog.create({
-                    user: req.user._id,
-                    action: `Logged glucose reading: ${value} ${unit}`,
-                    category: 'glucose',
-                    metadata: {
-                        metricType: type,
-                        value,
-                        unit,
-                        readingContext,
-                        notes
-                    },
-                    timestamp: new Date()
-                });
-            } catch (activityErr) {
-                console.error('Error logging activity:', activityErr.message);
-                // Don't fail the request if activity logging fails
-            }
-        }
-
-        // "Glucose spike" push for a high after-meal reading — fire-and-forget.
-        if (type === 'blood_sugar') {
-            require('../services/lifecycleNotificationService').notifyGlucoseReading(savedMetric);
-        }
-
-        // Clear dashboard cache to show latest values
-        await cache.delete(`dashboard:${req.user._id}`);
-
-        res.status(201).json(savedMetric);
+        // Same save as the AI coach chat (services/vitalLogService, 7 Dec).
+        const out = await require('../services/vitalLogService').saveVitalReading(req.user._id, req.body);
+        if (!out.ok) return res.status(out.status).json(out.code ? { code: out.code, message: out.message } : { message: out.message });
+        res.status(201).json(out.metric);
     } catch (error) {
         console.error('Error logging metric:', error.message, error.stack);
         res.status(500).json({

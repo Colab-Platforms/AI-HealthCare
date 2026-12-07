@@ -174,3 +174,14 @@ test('side effects: BMI updated, the goal is NOT re-synced here (it is a copy of
     assert.equal(goalSyncs.length, 0);
     assert.ok(deleted.includes(`dashboard:${USER}`) && deleted.includes(`health_goal:${USER}`));
 });
+
+test('7 Dec: chat context carries home BP / sugar findings; stale ones are left out', () => {
+    const recent = new Date(NOW.getTime() - 2 * 86400000);
+    const ctx = buildContext({ vitalFindings: { bp: { status: 'high', avgSystolic: 151, avgDiastolic: 95, readings: 4, lastAt: recent } } }, NOW);
+    assert.equal(ctx.vitals.length, 1);
+    assert.match(ctx.summary, /Home readings the user logged/);
+    assert.match(ctx.summary, /Home BP average 151\/95 over 4 readings \(high\)/);
+    const old = buildContext({ vitalFindings: { bp: { status: 'high', avgSystolic: 151, avgDiastolic: 95, readings: 4, lastAt: new Date(NOW.getTime() - 20 * 86400000) } } }, NOW);
+    assert.deepEqual(old.vitals, []);
+    assert.doesNotMatch(old.summary, /Home readings/);
+});

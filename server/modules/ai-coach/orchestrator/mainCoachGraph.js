@@ -109,6 +109,11 @@ const ACTIVITY_LOG_RE = /\b(paani|pani|water|glass|litre|liter|bottle|soya|soyi|
 // A food or a meal named: the meal estimator is worth starting.
 const FOOD_NAMED_RE = /\b(khaya|khayi|khaye|kha liya|kha li|ate|eaten|roti|chapati|chawal|rice|dal|daal|sabzi|paneer|egg|anda|chicken|breakfast|lunch|dinner|nashta|snack|meal|chai|tea|coffee|milk|doodh|juice|lassi|shake|smoothie|biscuit|fruit|banana|apple)\b/i;
 const DID_IT_RE =/\d|\b(ek|do|teen|chaar|paanch|one|two|three|four|five|piya|piye|pi li|pee li|liya|li|soya|soyi|so gaya|so gayi|slept|smoked|had|drank|log kar|add kar)\b/i;
+// A workout or a reading the user did / took (7 Dec): "gym gaya", "30 min run",
+// "BP 140/90", "sugar 130 khali pet", or the answer to "how long?" ("45 min").
+// The classifier must read it (healthLogs) before the reply: no fast path.
+const HEALTH_LOG_RE = /\b(gym|workout|exercise|kasrat|run|ran|running|jog\w*|walk\w*|yoga|cycling|cycle|swim\w*|cardio|bp|blood pressure|sugar|glucose|hba1c|a1c|weight|wajan|vajan|khali pet|fasting|khane ke baad|after (a )?(meal|food|eating))\b|\b\d{2,3}\s*(\/|by)\s*\d{2,3}\b|\b\d+\s*(min|mins|minutes|minute|ghanta|ghante|hour|hours|hr|kg|kgs|lbs?)\b/i;
+const HEALTH_DID_RE = /\d|\b(gaya|gayi|kiya|kari|kar liya|kar li|did|done|went|aaya|aayi|tha|thi|checked|measured|nikla|nikli)\b/i;
 const FOOD_EATEN_RE =/\b(khaya|khayi|khaye|khaa liya|kha liya|kha li|kha chuka|kha chuki|piya|pi li|pee li|ate|eaten|i had|i've had|had (a |an |some |my )?(breakfast|lunch|dinner|snack)|drank)\b/i;
 // A health fact the user states about themselves ("I take metformin", "mujhe
 // allergy hai", "I weigh 70"): the classifier must see it BEFORE the answer so
@@ -243,7 +248,8 @@ async function prepare(state, config) {
     const drinkOrHabitOnly = ACTIVITY_LOG_RE.test(state.message) && !FOOD_NAMED_RE.test(state.message);
     const loggingFood = FOOD_EATEN_RE.test(state.message) && !drinkOrHabitOnly;
     // Either kind of log needs the classifier to read it first: no fast path.
-    const loggingSomething = loggingFood || (ACTIVITY_LOG_RE.test(state.message) && DID_IT_RE.test(state.message));
+    const loggingSomething = loggingFood || (ACTIVITY_LOG_RE.test(state.message) && DID_IT_RE.test(state.message))
+        || (HEALTH_LOG_RE.test(state.message) && HEALTH_DID_RE.test(state.message));
     // Short replies about an open symptom ("ab thik hai"), read by code.
     const replyUpdates = parseSymptomReply(state.message, activeSymptoms);
     // A request paused by a blocking symptom question resumes only if this
@@ -494,22 +500,37 @@ async function actionsNode(state, config) {
     let logNeeds = null;
     const logsDeclined = Boolean(cs.pendingLog?.entries?.length) && ['log_no', 'food_log_no'].includes(state.action);
     next.pendingLog = null;
-    if (d.activityLogTools && cs.pendingLog?.entries?.length && ['log_yes', 'food_log_yes'].includes(state.action)) {
-        loggedActivities = await d.activityLogTools.save(state.userId, cs.pendingLog.entries, { now: state.now });
+    // Workouts and readings (tools/healthLogTools.js, 7 Dec) share the same
+    // "yes / no" card: their entries carry kind exercise / bp / sugar / hba1c / weight.
+    const HEALTH_KINDS = new Set(['exercise', 'bp', 'sugar', 'hba1c', 'weight']);
+    if (cs.pendingLog?.entries?.length && ['log_yes', 'food_log_yes'].includes(state.action) && (d.activityLogTools || d.healthLogTools)) {
+        const healthEntries = cs.pendingLog.entries.filter((e) => HEALTH_KINDS.has(e.kind));
+        const otherEntries = cs.pendingLog.entries.filter((e) => !HEALTH_KINDS.has(e.kind));
+        loggedActivities = [
+            ...(otherEntries.length && d.activityLogTools ? await d.activityLogTools.save(state.userId, otherEntries, { now: state.now }) : []),
+            ...(healthEntries.length && d.healthLogTools ? await d.healthLogTools.save(state.userId, healthEntries, { now: state.now }) : []),
+        ];
         write(config, { type: 'activity_logged', entries: loggedActivities.map(({ kind, label, ok }) => ({ kind, label, ok })) });
         if (loggedActivities.some((e) => e.ok && e.kind === 'water') && d.getTargets) {
             targets = await d.getTargets(state.userId, { now: state.now }).catch(() => targets); // "water left today"
         }
-    } else if (!state.action && d.activityLogTools && state.classification.activityLogs?.length) {
-        const prepared = await d.activityLogTools.prepare(state.userId, state.classification.activityLogs, { now: state.now })
-            .catch((err) => { d.logger.warn(`[AICoach] activity log not prepared: ${err.message}`); return null; });
-        if (prepared?.entries.length) {
-            logsToConfirm = prepared.entries;
+    } else if (!state.action && (state.classification.activityLogs?.length || state.classification.healthLogs?.length)) {
+        const prepared = d.activityLogTools && state.classification.activityLogs?.length
+            ? await d.activityLogTools.prepare(state.userId, state.classification.activityLogs, { now: state.now })
+                .catch((err) => { d.logger.warn(`[AICoach] activity log not prepared: ${err.message}`); return null; })
+            : null;
+        const health = d.healthLogTools && state.classification.healthLogs?.length
+            ? await d.healthLogTools.prepare(state.userId, state.classification.healthLogs)
+                .catch((err) => { d.logger.warn(`[AICoach] health log not prepared: ${err.message}`); return null; })
+            : null;
+        const entries = [...(prepared?.entries || []), ...(health?.entries || [])];
+        if (entries.length) {
+            logsToConfirm = entries;
             next.pendingLog = { entries: logsToConfirm, askedAt: state.now };
             write(config, { type: 'activity_log_confirm', entries: logsToConfirm.map(({ kind, label }) => ({ kind, label })) });
         }
-        if (prepared && (prepared.needsAmount.length || prepared.needsDrinkType)) {
-            logNeeds = { needsAmount: prepared.needsAmount, needsDrinkType: prepared.needsDrinkType };
+        if ((prepared && (prepared.needsAmount.length || prepared.needsDrinkType)) || health?.needs?.length) {
+            logNeeds = { needsAmount: prepared?.needsAmount || [], needsDrinkType: Boolean(prepared?.needsDrinkType), healthNeeds: health?.needs || [] };
         }
     }
 
