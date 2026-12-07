@@ -13,6 +13,7 @@
  */
 const Food = require('../../models/Food');
 const M = require('./foodMatcher');
+const { tokens, countTokenMatches } = require('./normalize');
 const { buildUserHealthProfile, getMealWarnings } = require('./mealWarnings');
 const WC = require('./warningConfig'); // called as WC.getWarningConfig() so tests can stub it
 
@@ -90,6 +91,31 @@ function buildDish(food, item, { matchScore, source, suggestions = [] }) {
   };
 }
 
+// Words many different dishes share (main ingredient, dish form). Sharing only these does not make
+// two names the same dish.
+const GENERIC_WORDS = new Set(tokens(['chicken mutton lamb fish prawn egg paneer veg vegetable aloo dal',
+  'rice roti roll wrap curry gravy masala fry fried dry sandwich salad soup'].join(' ')));
+
+/** True when `text` has at least one of the distinctive words of the item's own name. */
+function sharesDistinctiveWord(name, text) {
+  const own = tokens(name).filter((t) => !GENERIC_WORDS.has(t));
+  return countTokenMatches(own, tokens(text)) > 0;
+}
+
+/**
+ * Matches for one identified item. The LLM's candidates can be a merely similar dish (live test:
+ * "chicken shwarma" → Chicken Kathi Roll), so a food reached only through a candidate is used only
+ * when it also shares a distinctive word with the item's name.
+ */
+function matchItem(index, item) {
+  const ranked = M.rankFoods(index, [item.name, ...(item.candidates || [])], { limit: 3 });
+  const byOwnName = new Set(M.rankFoods(index, item.name, { minScore: M.MATCH_THRESHOLD, limit: index.length })
+    .map((r) => r.food.foodId));
+  const best = ranked.find((r) => r.score >= M.MATCH_THRESHOLD && (byOwnName.has(r.food.foodId)
+    || [r.food.name, ...(r.food.aliases || [])].some((text) => sharesDistinctiveWord(item.name, text))));
+  return { ranked, best };
+}
+
 async function resolveMeal({ items, user, aiFallback = null }) {
   const index = await M.getIndex();
 
@@ -99,14 +125,15 @@ async function resolveMeal({ items, user, aiFallback = null }) {
   //    item goes to the AI fallback, carrying the close DB foods as "Did you mean…?" suggestions.
   const matches = items.map((item) => {
     if (item.foodId) return { item, foodId: item.foodId, score: item.matchScore ?? 1, matchedOn: 'user', suggestions: [] };
-    const ranked = M.rankFoods(index, [item.name, ...(item.candidates || [])], { limit: 3 });
-    const best = ranked[0];
-    if (best && best.score >= M.MATCH_THRESHOLD) {
+    const { ranked, best } = matchItem(index, item);
+    if (best) {
       return { item, foodId: best.food.foodId, score: best.score, matchedOn: best.matchedOn, suggestions: [] };
     }
     const suggestions = ranked.filter((r) => r.score >= M.SUGGEST_THRESHOLD)
       .map((r) => ({ foodId: r.food.foodId, name: r.food.name, matchScore: r.score }));
-    return { item, foodId: null, score: best?.score ?? 0, suggestions };
+    // Unrelated candidates must not reach the fallback: it links by them and saves them as aliases.
+    const candidates = (item.candidates || []).filter((c) => sharesDistinctiveWord(item.name, c));
+    return { item: { ...item, candidates }, foodId: null, score: ranked[0]?.score ?? 0, suggestions };
   });
 
   // 2. Full documents (ingredients, micronutrients) for the matched foods.
