@@ -67,8 +67,8 @@ export function Problems() {
     <section ref={outer} className="relative bg-white" style={pinned ? { height: `calc(var(--tk-vh) + ${distance}px)` } : undefined}>
       <div className={pinned ? "sticky top-0 h-[var(--tk-vh)] flex flex-col justify-center overflow-hidden" : "py-16"}>
         <motion.div {...reveal()} className="text-center px-5">
-          <span className="inline-flex items-center justify-center px-[1em] py-[0.65em] rounded-[6px] bg-[#0B0D1C] text-white" style={{ ...TYPE.eyebrow, paddingRight: "calc(1em - 0.132em)" }}>Four silent, compounding problems</span>
-          <RiseText as="p" className="mt-5" style={{ ...TYPE.problemsLead, color: INK }} delay={0.1}>The real reason we aren’t living healthier, longer lives.</RiseText>
+          <span className="tkm-eyebrow-wide inline-flex items-center justify-center px-[1em] py-[0.65em] rounded-[6px] bg-[#0B0D1C] text-white" style={{ ...TYPE.eyebrow, paddingRight: "calc(1em - 0.132em)" }}>Four silent, compounding problems</span>
+          <RiseText as="p" className="tkm-plead mt-5" style={{ ...TYPE.problemsLead, color: INK }} delay={0.1}>The real reason we aren’t living healthier, longer lives.</RiseText>
         </motion.div>
 
         <motion.div
@@ -93,8 +93,8 @@ export function Problems() {
                 }}
               />
               <div className="absolute inset-x-0 bottom-0 px-6 md:px-[10.5%] pb-6 md:pb-[6.5%]">
-                <h3 style={TYPE.problemTitle}>{p.title}</h3>
-                <p className="mt-[0.7em] text-white/85 max-w-[30em]" style={TYPE.problemText}>{p.text}</p>
+                <h3 className="tkm-ptitle" style={TYPE.problemTitle}>{p.title}</h3>
+                <p className="tkm-ptext mt-[0.7em] text-white/85 max-w-[30em]" style={TYPE.problemText}>{p.text}</p>
               </div>
             </motion.article>
           ))}
@@ -197,8 +197,8 @@ export function Decoded() {
               <div aria-live="polite">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div key={f.title} {...swap}>
-                    <h3 style={{ ...TYPE.featureTitle, color: INK }}>{f.title}</h3>
-                    <p className="mt-[0.8em] max-w-[19em]" style={{ ...TYPE.featureText, color: BODY }}>{f.text}</p>
+                    <h3 className="tkm-ftitle" style={{ ...TYPE.featureTitle, color: INK }}>{f.title}</h3>
+                    <p className="tkm-ftext mt-[0.8em] max-w-[19em]" style={{ ...TYPE.featureText, color: BODY }}>{f.text}</p>
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -239,7 +239,7 @@ const ROWS = [
 export function Markers() {
   const reveal = useReveal();
   return (
-    <section className="bg-[#EEF2F8] py-16 md:py-[clamp(40px,3vw,60px)] overflow-hidden">
+    <section className="max-md:hidden bg-[#EEF2F8] py-16 md:py-[clamp(40px,3vw,60px)] overflow-hidden">
       <style>{`
         @keyframes tkRow{from{transform:translateX(0)}to{transform:translateX(-50%)}}
         .tk-row{display:flex;width:max-content;animation:tkRow 40s linear infinite}
@@ -628,12 +628,12 @@ export function Reviews() {
         @media (prefers-reduced-motion:reduce){.tk-reviews{overflow-x:auto}.tk-reviews ul{animation:none}}
       `}</style>
       <motion.div {...reveal()} className="text-center px-5">
-        <RiseText as="h2" style={{ ...TYPE.reviewsTitle, color: INK }}>
+        <RiseText as="h2" className="tkm-rtitle" style={{ ...TYPE.reviewsTitle, color: INK }}>
           Thousands Of
           <br />
           <span style={{ color: ACCENT }}>5 Star</span> Reviews
         </RiseText>
-        <p className="mt-4" style={{ ...TYPE.reviewsSub, color: INK }}>Reviews from Take customers that have seen health improvements</p>
+        <p className="tkm-rsub mt-4" style={{ ...TYPE.reviewsSub, color: INK }}>Reviews from Take customers that have seen health improvements</p>
       </motion.div>
 
       <div className="tk-reviews mt-[clamp(32px,3.66vw,70px)]">
@@ -697,7 +697,7 @@ export function Compare() {
         className="relative max-w-[min(1570px,92vw)] mx-auto rounded-[28px] backdrop-blur-xl border border-white/25 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.5)] px-4 sm:px-10 md:px-[clamp(40px,4vw,76px)] py-[clamp(32px,2.92vw,56px)]"
         style={{ background: "linear-gradient(180deg, rgba(0, 0, 0, 0.1792) 0%, rgba(0, 0, 0, 0.56) 100%)" }}
       >
-        <RiseText as="h2" style={TYPE.compareTitle} className="text-center text-white">Take Health Compares</RiseText>
+        <RiseText as="h2" style={TYPE.compareTitle} className="tkm-ctitle text-center text-white">Take Health Compares</RiseText>
 
         <div className="mt-[clamp(28px,2.93vw,56.22px)] overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:[scrollbar-width:thin]">
           <div className="group/cmp relative min-w-[560px] md:min-w-[620px]">
@@ -708,7 +708,7 @@ export function Compare() {
               style={{ background: "linear-gradient(180deg,#2347C9 0%,#1E2F8F 55%,#1A1745 100%)", transitionTimingFunction: "cubic-bezier(0.22,1,0.36,1)" }}
             />
           </div>
-          <table className="relative w-full table-fixed text-white border-collapse [overflow-wrap:break-word]" style={TYPE.compareRow}>
+          <table className="tkm-crow relative w-full table-fixed text-white border-collapse [overflow-wrap:break-word]" style={TYPE.compareRow}>
             <caption className="sr-only">TAKE compared with other health apps and the usual way</caption>
             <thead>
               <tr>
@@ -910,7 +910,7 @@ export function FAQ() {
                   aria-expanded={isOpen}
                   aria-controls={id}
                   onClick={() => setOpen(isOpen ? -1 : i)}
-                  className="w-full flex items-center justify-between gap-4 text-left px-5 md:px-6 py-4 md:py-5 rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2FB8]"
+                  className="w-full flex items-center justify-between gap-4 text-left px-5 md:px-6 py-4 md:py-5 rounded-[24px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2FB8] tkm-faqq"
                   style={{ ...TYPE.faqQuestion, color: INK }}
                 >
                   {f.q}
@@ -933,7 +933,7 @@ export function FAQ() {
                 transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
                 className="overflow-hidden"
               >
-                <p className="px-5 md:px-6 pb-6 max-w-[92%]" style={{ ...TYPE.faqAnswer, color: "#5B6475" }}>{f.a}</p>
+                <p className="tkm-faqa px-5 md:px-6 pb-6 max-w-[92%]" style={{ ...TYPE.faqAnswer, color: "#5B6475" }}>{f.a}</p>
               </motion.div>
             </motion.div>
           );

@@ -57,10 +57,11 @@ const HUB_CARDS = {
     { src: "hub-reports", alt: "Reports reviewed: labs, prescriptions and history", w: 50, to: [-42, 60], from: [10, 50], bob: 5 },
     { src: "hub-consult", alt: "Consultation ready: 1-on-1 with a TAKE doctor", w: 52, to: [84, 30], from: [30, 44], bob: 6 },
   ],
+  // Phone (mobile Figma): the doctor card sits beside the checklist above the photo, so only
+  // these two float on the photo. Positions are % of the full-width photo stage.
   mobile: [
-    { src: "hub-doctor", alt: "Dr. Mehta, MBBS, 12 years experience: reports reviewed.", w: 70, to: [-16, -14], from: [10, 30], bob: 5 },
-    { src: "hub-reports", alt: "Reports reviewed: labs, prescriptions and history", w: 58, to: [-14, 84], from: [10, 50], bob: 4 },
-    { src: "hub-consult", alt: "Consultation ready: 1-on-1 with a TAKE doctor", w: 58, to: [56, 40], from: [30, 44], bob: 5 },
+    { src: "hub-reports", alt: "Reports reviewed: labs, prescriptions and history", w: 60, to: [-1, 60], from: [10, 50], bob: 4 },
+    { src: "hub-consult", alt: "Consultation ready: 1-on-1 with a TAKE doctor", w: 60, to: [38, 88], from: [30, 50], bob: 5 },
   ],
 };
 
@@ -106,15 +107,48 @@ export function HealthHub() {
         </RiseText>
       ) : (
         // Phone design: its own headline
-        <RiseText as="h2" style={{ ...TYPE.sectionTitle, color: INK }} className="text-left">
+        <RiseText as="h2" style={{ ...TYPE.sectionTitle, color: INK, ...(desk ? {} : { fontSize: "clamp(27px,8vw,36px)" }) }} className="text-center mx-auto max-w-[12em]">
           The Human Touch That Completes <span style={{ color: "#1E2FD8" }}>The Loop</span>
         </RiseText>
       )}
 
-      <div className={`relative mx-auto ${desk ? "mt-10 w-[min(34vw,660px)]" : "mt-24 mb-16 w-[64vw]"} aspect-[1.25]`}>
+      {/* Phone design: the doctor card on the left, what the human touch includes on the right */}
+      {!desk && (
+        <div className="mt-10 grid grid-cols-[1.1fr_1fr] gap-4 items-start">
+          <motion.img
+            src="/hero/hub-doctor.webp"
+            alt="Dr. Mehta, MBBS, 12 years experience: reports reviewed. I've reviewed your recent reports. Your Vitamin D levels are lower than optimal."
+            loading="lazy"
+            className="w-full h-auto drop-shadow-[0_18px_30px_rgba(23,37,84,0.18)]"
+            initial={reduce ? false : { opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.4 }}
+            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          />
+          <ul className="pt-1 divide-y divide-slate-200">
+            {["24/7 Access", "Licensed Professionals", "Secure & Private"].map((t, i) => (
+              <motion.li
+                key={t}
+                initial={reduce ? false : { opacity: 0, x: 12 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.5, delay: 0.2 + i * 0.1 }}
+                className="flex items-center gap-2 py-2.5 first:pt-0 text-[clamp(12px,3.4vw,14px)] font-medium text-[#0B0D1C]"
+              >
+                <span aria-hidden="true" className="w-4 h-4 shrink-0 rounded-full bg-[#1E2FD8] grid place-items-center">
+                  <svg viewBox="0 0 12 12" className="w-2.5 h-2.5" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2 5 8.5l4.5-5" /></svg>
+                </span>
+                {t}
+              </motion.li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className={`relative mx-auto ${desk ? "mt-10 w-[min(34vw,660px)]" : "mt-6 mb-16 w-full max-w-[480px]"} aspect-[1.25]`}>
         <motion.div
           aria-hidden="true"
-          className="absolute left-[16%] right-0 top-[22%] bottom-0 rounded-[28px]"
+          className="absolute left-0 md:left-[16%] right-0 top-[22%] bottom-0 rounded-[28px]"
           style={{ scale: rectScale, background: "linear-gradient(165deg, #3A78E8 0%, #6FA2EE 55%, #A9C8F4 100%)" }}
         />
         <img
@@ -127,33 +161,13 @@ export function HealthHub() {
         {cards.map((c) => (
           <HubCard key={c.src} card={c} p={p} reduce={reduce} />
         ))}
-        {/* Phone design: what the human touch includes, top right beside the doctor card */}
-        {!desk && (
-          <ul className="absolute left-[60%] -top-[16%] w-[44vw] space-y-2 z-30">
-            {["24/7 Access", "Licensed Professionals", "Secure & Private"].map((t, i) => (
-              <motion.li
-                key={t}
-                initial={reduce ? false : { opacity: 0, x: 12 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: 0.3 + i * 0.1 }}
-                className="flex items-center gap-2 text-[12px] font-medium text-[#0B0D1C]"
-              >
-                <span aria-hidden="true" className="w-4 h-4 shrink-0 rounded-full bg-[#1E2FD8] grid place-items-center">
-                  <svg viewBox="0 0 12 12" className="w-2.5 h-2.5" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2 5 8.5l4.5-5" /></svg>
-                </span>
-                {t}
-              </motion.li>
-            ))}
-          </ul>
-        )}
       </div>
 
       {/* A box the same width as the photo stage; inside it the text is indented 16% (the blue
           panel's left edge) so it lines up under the panel. The indent must be a margin inside
           this box: a % padding on the text itself would be measured against the whole section. */}
-      <div className={`mx-auto ${desk ? "mt-7 w-[min(34vw,660px)]" : "mt-6 w-[64vw]"}`}>
-        <motion.p style={{ ...TYPE.hubNote, opacity: noteOpacity, color: INK }} className="ml-[16%]">
+      <div className={`mx-auto ${desk ? "mt-7 w-[min(34vw,660px)]" : "mt-4 w-full max-w-[480px]"}`}>
+        <motion.p style={{ ...TYPE.hubNote, opacity: noteOpacity, color: INK, ...(desk ? {} : { fontSize: "clamp(18px,5.2vw,22px)", lineHeight: 1.2 }) }} className="ml-[7%] md:ml-[16%]">
           <b style={{ fontWeight: 600 }}>Where we&rsquo;re headed:</b> our own doctors, one on one, who have already read every report before you say hello.
         </motion.p>
       </div>
