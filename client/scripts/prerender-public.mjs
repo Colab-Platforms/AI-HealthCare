@@ -58,13 +58,20 @@ function navHtml() {
   return `<nav aria-label="On this site">${items}</nav>`;
 }
 
+// The plain-text copy below is for search engines and for browsers without JavaScript.
+// When JavaScript runs (every normal visit), it is hidden at once so visitors never see it
+// flash before the real page mounts. It stays in the HTML, so crawlers still read it.
+const HIDE_FALLBACK =
+  '<script>document.documentElement.classList.add("js")</script>' +
+  '<style>.js .tk-seo{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}</style>';
+
 function bodyHtml(page) {
   const paragraphs = (page.copy || []).map((paragraph) => `<p>${esc(paragraph)}</p>`).join("\n");
   const stores =
     page.path === "/"
       ? `<p><a href="https://apps.apple.com/in/app/take-health/id6809424667">Download on the App Store</a> · <a href="https://play.google.com/store/apps/details?id=com.takehealth.app">Get it on Google Play</a></p>`
       : "";
-  return `<main style="max-width:42rem;margin:2rem auto;padding:0 1.25rem;font-family:Georgia,serif;line-height:1.5;color:#14221f">
+  return `${HIDE_FALLBACK}<main class="tk-seo" style="max-width:42rem;margin:2rem auto;padding:0 1.25rem;font-family:Georgia,serif;line-height:1.5;color:#14221f">
 <h1>${esc(page.h1)}</h1>
 ${paragraphs}
 ${stores}
@@ -187,7 +194,7 @@ function build() {
     head: `<title data-rh="true">Page Not Found | TAKE.Health</title>
 <meta data-rh="true" name="description" content="This page is not on TAKE.Health." />
 <meta data-rh="true" name="robots" content="noindex,nofollow" />`,
-    body: `<main style="max-width:42rem;margin:2rem auto;padding:0 1.25rem;font-family:Georgia,serif;line-height:1.5;color:#14221f">
+    body: `${HIDE_FALLBACK}<main class="tk-seo" style="max-width:42rem;margin:2rem auto;padding:0 1.25rem;font-family:Georgia,serif;line-height:1.5;color:#14221f">
 <h1>Page not found</h1>
 <p>That address is not a page on TAKE.Health.</p>
 <p><a href="${esc(siteUrl.replace(/\/+$/, "") + "/")}">Go to the homepage</a></p>
