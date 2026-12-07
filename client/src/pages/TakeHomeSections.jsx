@@ -810,14 +810,14 @@ export function Loop() {
         <RiseText as="h2" style={TYPE.loopTitle} className="max-w-[11em] md:max-w-[9em]">
           The Loop That Keeps You Young
         </RiseText>
-        <motion.p {...reveal(0.15)} className="md:w-[38%] md:shrink-0 max-md:max-w-[340px] md:pt-[0.35em]" style={{ ...TYPE.loopText, ...(phone ? { fontSize: "clamp(16px,4.5vw,20px)", lineHeight: 1.2 } : {}) }}>
+        <motion.p {...reveal(0.15)} className="md:w-[38%] md:shrink-0 max-md:max-w-[88%] md:pt-[0.35em]" style={{ ...TYPE.loopText, ...(phone ? { fontSize: "clamp(17px,5.3vw,23px)", lineHeight: 1.18 } : {}) }}>
           <b style={{ fontWeight: phone ? 600 : 500 }}>This is continuous health intelligence:</b> every action is measured, and every measurement shapes the next action
         </motion.p>
       </div>
 
       {/* Large ring, only its top half in view. It draws itself in when the section appears;
           the five steps then light up one after another. */}
-      <div className="absolute left-1/2 -translate-x-1/2 top-[50%] md:top-[29.1%] w-[78vw] md:w-[61.15%] aspect-square">
+      <div className="absolute left-1/2 -translate-x-1/2 top-[50.5%] md:top-[29.1%] w-[82vw] md:w-[61.15%] aspect-square">
         <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full overflow-visible" aria-hidden="true">
           <motion.circle
             cx="50" cy="50" r="49.8" fill="none" stroke="white" strokeWidth="0.28" strokeLinecap="round"
@@ -868,13 +868,17 @@ export function Loop() {
 }
 
 /* ── Frequently Asked Questions: one answer open at a time ──── */
-// Draft answers written from what the site already says. Please check them before launch.
+// Approved FAQ copy. "Is my health data safe?" is left out until the wording on encryption,
+// storage and data sharing is confirmed; add it here as { q, a } when it arrives.
 const FAQS = [
-  { q: "What is TAKE?", a: "TAKE is personal health intelligence. It brings your lab reports, wearables, meals and habits into one app, explains them in plain language and turns them into daily actions." },
-  { q: "How does TAKE explain my lab reports?", a: "Upload a report and TAKE reads each marker, explains what it means in plain language, and shows how it changes over time. It also gives you clear questions to take to your doctor." },
-  { q: "Which wearables work with TAKE?", a: "Apple Watch and WHOOP sync directly. Other wearables connect through Apple Health or Google Health Connect." },
-  { q: "Does TAKE replace my doctor?", a: "No. TAKE helps you understand your data and prepare for appointments. Always follow your doctor's advice for diagnosis and treatment." },
-  { q: "Can I book a blood test in the app?", a: "Blood test booking (Sharpen) is coming soon. Join the waitlist and we will tell you when you can pick a slot and have your sample collected." },
+  { q: "What is TAKE?", a: "One app for your whole health picture. Your lab reports, wearable data and daily nutrition sit in one place, so you can see how your health is trending over time, not one report at a time." },
+  { q: "How do I add my blood reports?", a: "Upload the PDF or a photo of your lab report. TAKE explains your results in plain language and lines them up with your past reports, so you can spot what’s changing." },
+  { q: "Do you collect blood samples?", a: "Not right now. Get your test done at the lab you prefer and upload the report to TAKE." },
+  { q: "Which wearables does TAKE work with?", a: "Apple Watch and WHOOP connect directly. Other watches and bands, like Fitbit, Garmin or Samsung, connect through Apple Health on iPhone or Health Connect on Android." },
+  { q: "Do I need a smartwatch to use TAKE?", a: "No. Reports and the Nutrition Log work without one. A wearable adds your sleep, activity and recovery data." },
+  { q: "What is Body Signals?", a: "Body Signals spots patterns across your sleep, activity and meals, like how a late dinner shows up in your sleep, so you can see what’s actually changing for you." },
+  { q: "Is TAKE free?", a: "Yes, the core app is free. TAKE+ starts at an introductory ₹299 a month and adds AI explanations of every biomarker in your reports, an AI Health Coach, meal recommendations and food analysis from a photo." },
+  { q: "Does TAKE replace my doctor?", a: "No. TAKE helps you understand your numbers and walk into appointments with better questions. Diagnosis and treatment stay with your doctor." },
 ];
 
 export function FAQ() {

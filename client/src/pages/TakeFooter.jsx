@@ -10,6 +10,7 @@ const LINKS = [
   { label: "About Us", to: "/about" },
   { label: "How it Works", to: "/how-it-works" },
   { label: "Creator’s Club", to: "/creator" },
+  { label: "Release Notes", to: "/release-notes" },
   { label: "Shop", href: "https://shop.take.health", external: true },
 ];
 

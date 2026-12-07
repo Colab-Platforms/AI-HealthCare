@@ -19,6 +19,7 @@ import NotFound from "./pages/NotFound";
 const Login = lazy(() => import("./pages/Login"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const WaitlistPage = lazy(() => import("./pages/Waitlist"));
+const ReleaseNotes = lazy(() => import("./pages/ReleaseNotes"));
 const WaitlistThankYou = lazy(() => import("./pages/WaitlistThankYou"));
 const WaitlistJoin = lazy(() => import("./pages/WaitlistJoin"));
 const AdminLogin = lazy(() => import("./pages/AdminLogin"));
@@ -148,6 +149,7 @@ export default function App() {
           <Route path="/register" element={<Navigate to="/waitlist" replace />} />
           {/* <Route path="/register" element={<Register />} /> */}
           <Route path="/how-it-works" element={<HowItWorks />} />
+          <Route path="/release-notes" element={<ReleaseNotes />} />
           {/* <Route path="/pricing" element={<Pricing />} /> */}
           <Route path="/terms-and-conditions" element={<TermsAndCondition />} />
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />

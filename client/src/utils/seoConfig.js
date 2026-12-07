@@ -421,6 +421,7 @@ export const seoConfig = {
 for (const page of [
   "home",
   "howItWorks",
+  "releaseNotes",
   "about",
   "privacyPolicy",
   "termsAndConditions",

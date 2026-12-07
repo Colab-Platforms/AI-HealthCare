@@ -63,13 +63,13 @@
       "description": "Personal health intelligence. Precision for your biology. Clarity for your choices. Compounding for your years.",
       "h1": "More Good Years, Not Just More Years",
       "copy": [
-        "Take Health brings your lab reports, daily habits and long-term trends into one place, and explains what they actually mean — so you always know what to do next.",
-        "TAKE Solutions Limited is listed on the NSE and BSE. The homepage also notes more than 20 years in longevity science.",
-        "Upload your reports, and Take Health turns them into clear, easy-to-understand insights. Your data is securely handled and kept private. The app is currently free to use.",
-        "How does Take Health work? Upload your reports, and Take Health turns them into clear, easy-to-understand insights.",
-        "Can I trust this with my health data? Yes. Your data is securely handled and kept private at all times.",
-        "Do I need medical knowledge to use this? No. It is designed to be simple and understandable for everyone.",
-        "Is the app free to use? Yes. Take Health is currently free and accessible to all."
+        "TAKE is personal health intelligence: one app for your whole health picture. Your lab reports, wearable data and daily nutrition sit in one place, so you can see how your health is trending over time.",
+        "How do I add my blood reports? Upload the PDF or a photo of your lab report. TAKE explains your results in plain language and lines them up with your past reports.",
+        "Do you collect blood samples? Not right now. Get your test done at the lab you prefer and upload the report to TAKE.",
+        "Which wearables does TAKE work with? Apple Watch and WHOOP connect directly. Fitbit, Garmin or Samsung connect through Apple Health on iPhone or Health Connect on Android.",
+        "Do I need a smartwatch to use TAKE? No. Reports and the Nutrition Log work without one. A wearable adds your sleep, activity and recovery data.",
+        "Is TAKE free? Yes, the core app is free. TAKE+ starts at an introductory ₹299 a month.",
+        "Does TAKE replace my doctor? No. TAKE helps you understand your numbers and walk into appointments with better questions."
       ],
       "index": true,
       "sitemap": true,
@@ -108,6 +108,24 @@
       "sitemap": true,
       "changefreq": "monthly",
       "priority": "0.8"
+    },
+    {
+      "pageName": "releaseNotes",
+      "path": "/release-notes",
+      "title": "Release Notes | TAKE.Health",
+      "description": "Every TAKE app release, newest first: what is new, what has improved and what has been fixed.",
+      "h1": "Release Notes",
+      "copy": [
+        "Everything new in the TAKE app, version by version.",
+        "Version 1.0.10, 25 November 2026: Health Vault keeps your reports and health records in one place, plus nutrition trends, trends on Home and push notifications.",
+        "Version 1.0.7, 30 October 2026: a faster, more stable app with more reliable tracking and sign-in.",
+        "Version 1.0.5, 16 October 2026: detailed vitals with trends, better WHOOP support, sleep stages and a calendar on Home, Nutrition and Sleep.",
+        "Version 1.0.2, 2 October 2026: the first release of the TAKE app."
+      ],
+      "index": true,
+      "sitemap": true,
+      "changefreq": "weekly",
+      "priority": "0.6"
     },
     {
       "pageName": "privacyPolicy",
