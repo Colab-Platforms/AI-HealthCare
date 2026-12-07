@@ -84,7 +84,7 @@ function jsonLdTags() {
 function headTags(page) {
   const canonical = pageUrl(page);
   const robots = page.index === false ? "noindex,nofollow" : "index,follow";
-  const image = `${siteUrl.replace(/\/+$/, "")}/og-home.jpg`;
+  const image = `${siteUrl.replace(/\/+$/, "")}/og-home.jpg?v=2`;
   const preload =
     page.path === "/"
       ? `<link rel="preload" as="image" href="/updated-landing/hero-mobile.webp" type="image/webp" media="(max-width: 639px)" fetchpriority="high" />

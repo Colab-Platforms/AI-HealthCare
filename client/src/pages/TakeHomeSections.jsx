@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 
@@ -76,11 +75,11 @@ export function Problems() {
           ref={track}
           style={pinned ? { x } : undefined}
           className={`mt-10 flex gap-4 px-5 md:px-[5%] pb-4 ${
-            pinned ? "w-max" : "overflow-x-auto snap-x snap-mandatory scroll-px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            pinned ? "w-max" : "max-md:flex-col max-md:gap-3 md:overflow-x-auto md:snap-x md:snap-mandatory md:scroll-px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           }`}
         >
           {PROBLEMS.map((p, i) => (
-            <motion.article key={p.title} {...reveal(i * 0.1)} className="group relative shrink-0 snap-start w-[82vw] sm:w-[430px] lg:w-[39.6vw] lg:max-w-[760px] aspect-[760/515] rounded-[clamp(20px,1.67vw,32px)] overflow-hidden bg-slate-900 text-white">
+            <motion.article key={p.title} {...reveal(i * 0.1)} className="group relative shrink-0 snap-start w-full md:w-[430px] lg:w-[39.6vw] lg:max-w-[760px] aspect-[760/515] rounded-[clamp(20px,1.67vw,32px)] overflow-hidden bg-slate-900 text-white">
               <img src={`/hero/${p.img}.webp`} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
               {/* Soft blend: the blur and a dark gradient both fade in from the middle of the photo,
                   so there is no hard top edge on the caption area */}
@@ -100,10 +99,10 @@ export function Problems() {
             </motion.article>
           ))}
           {/* Spacer so the last card keeps the same gap on the right */}
-          <span aria-hidden="true" className="shrink-0 w-px md:w-[calc(5vw-16px)]" />
+          <span aria-hidden="true" className="max-md:hidden shrink-0 w-px md:w-[calc(5vw-16px)]" />
         </motion.div>
 
-        <div className="mt-3 flex justify-center gap-3">
+        <div className="max-md:hidden mt-3 flex justify-center gap-3">
           {[[ChevronLeft, -1, "Previous card"], [ChevronRight, 1, "Next card"]].map(([Icon, dir, label]) => (
             <button key={label} type="button" aria-label={label} onClick={() => slide(dir)} className="w-10 h-10 rounded-full border border-slate-200 grid place-items-center text-slate-700 hover:bg-[#0B0D1C] hover:text-white transition-colors">
               <Icon className="w-5 h-5" />
@@ -141,27 +140,32 @@ export function Decoded() {
   const f = FEATURES[active];
 
 
+
   const swap = reduce
     ? { initial: false, animate: { opacity: 1 }, exit: { opacity: 0 } }
     : { initial: { opacity: 0, y: 28 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -28 }, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } };
 
+  const intro = (
+    <motion.div {...reveal()} className="text-center max-w-[900px] mx-auto">
+      <RiseText as="h2" style={{ ...TYPE.decodedTitle, color: INK }}>
+        Your Biology.
+        <br />
+        <span style={{ color: ACCENT }}>Decoded.</span>
+      </RiseText>
+      <p className="mt-5 max-w-[min(900px,92vw)] mx-auto text-center" style={{ ...TYPE.decodedLead, color: BODY }}>
+        The TAKE app reads your lab reports, syncs your wearables, logs your meals and uses AI to turn it all into one clear picture of your health.
+      </p>
+    </motion.div>
+  );
+
   return (
     <section id="services" className="bg-[#EFEFEF] pt-[clamp(32px,2.92vw,56px)] px-5 scroll-mt-24">
-      <motion.div {...reveal()} className="text-center max-w-[900px] mx-auto">
-        <RiseText as="h2" style={{ ...TYPE.decodedTitle, color: INK }}>
-          Your Biology.
-          <br />
-          <span style={{ color: ACCENT }}>Decoded.</span>
-        </RiseText>
-        <p className="mt-5 max-w-[min(900px,92vw)] mx-auto text-center" style={{ ...TYPE.decodedLead, color: BODY }}>
-          The TAKE app reads your lab reports, syncs your wearables, logs your meals and uses AI to turn it all into one clear picture of your health.
-        </p>
-      </motion.div>
+      {intro}
 
       {/* Tall scroll track; the card inside stays pinned while the page moves through it */}
       <div ref={track} className="relative" style={{ height: `calc(var(--tk-vh) + ${(FEATURES.length - 1) * STEP_VH} * var(--tk-vh) / 100)` }}>
         <div className="sticky top-0 h-[var(--tk-vh)] flex items-center pt-[84px] sm:pt-[90px] pb-4 sm:pb-5">
-          <article className="relative w-full max-w-[min(1565px,96vw)] mx-auto rounded-[28.8px] overflow-hidden shadow-[0_20px_50px_-30px_rgba(23,37,84,0.35)] h-[min(calc(var(--tk-vh)-110px),720px)] md:h-auto md:aspect-[1565/744] md:max-h-[calc(var(--tk-vh)-110px)]">
+          <article className="relative w-full max-w-[min(356px,92vw)] md:max-w-[min(1565px,96vw)] mx-auto rounded-[28.8px] overflow-hidden shadow-[0_20px_50px_-30px_rgba(23,37,84,0.35)] h-[min(calc(var(--tk-vh)-104px),700px)] md:h-auto md:aspect-[1565/744] md:max-h-[calc(var(--tk-vh)-110px)]">
             {/* One colour layer per feature, cross-fading so the card colour changes smoothly. Each
                 glow drifts slowly around the card (background-position animation) so it feels alive. */}
             <style>{`
@@ -189,7 +193,7 @@ export function Decoded() {
               />
             ))}
 
-            <div className="relative h-full grid grid-rows-[auto_1fr] md:grid-rows-none md:grid-cols-[1.15fr_1fr] items-center gap-6 px-7 md:pl-[6%] md:pr-[4%] pt-10 md:pt-0">
+            <div className="relative h-full grid grid-rows-[auto_1fr] md:grid-rows-none md:grid-cols-[1.15fr_1fr] items-start md:items-center gap-[clamp(24px,6vh,50px)] md:gap-6 p-8 md:p-0 md:pl-[6%] md:pr-[4%]">
               <div aria-live="polite">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div key={f.title} {...swap}>
@@ -199,7 +203,7 @@ export function Decoded() {
                 </AnimatePresence>
               </div>
 
-              <div className="relative h-full min-h-[300px] md:h-[90%] self-end md:self-center">
+              <div className="relative h-full min-h-[240px] md:h-[90%] self-stretch md:self-center">
                 <AnimatePresence initial={false}>
                   <motion.img
                     key={f.img}
@@ -294,7 +298,7 @@ function VoiceCard({ v, i, onOpen, reveal, copy = false }) {
       // The second copy in the endless row is only there to make the loop seamless
       aria-hidden={copy || undefined}
       tabIndex={copy ? -1 : undefined}
-      className="group relative shrink-0 w-[190px] md:w-[clamp(220px,18.5vw,355px)] aspect-[9/16] rounded-xl overflow-hidden bg-[#5E6870] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1E48B9]/40"
+      className="group relative shrink-0 w-[56vw] md:w-[clamp(220px,18.5vw,355px)] aspect-[9/16] rounded-xl overflow-hidden bg-[#5E6870] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1E48B9]/40"
     >
       <video
         ref={ref}
@@ -475,16 +479,16 @@ export function Support() {
   const reveal = useReveal();
   const reduce = useReducedMotion();
   return (
-    <section className="relative overflow-hidden bg-[#EBEBEA] lg:aspect-[2.76/1] lg:min-h-[460px]">
+    <section className="relative overflow-hidden bg-[#EBEBEA] flex flex-col lg:block lg:aspect-[2.76/1] lg:min-h-[460px]">
       <motion.img
         src="/hero/capsule-woman.webp"
         alt="A woman holding two capsules"
         loading="lazy"
-        className="w-full h-[360px] md:h-[460px] object-cover object-[78%_30%] lg:absolute lg:inset-0 lg:h-full lg:object-[right_30%]"
+        className="order-2 lg:order-none w-full h-[360px] md:h-[460px] object-cover object-[78%_30%] lg:absolute lg:inset-0 lg:h-full lg:object-[right_30%]"
         {...(reduce ? {} : { initial: { scale: 1.1 }, whileInView: { scale: 1 }, viewport: { once: true }, transition: { duration: 1.8, ease: "easeOut" } })}
       />
-      <motion.div {...reveal()} className="relative px-5 md:px-[5%] py-10 md:py-14 lg:py-0 lg:h-full lg:flex lg:flex-col lg:justify-center lg:max-w-[min(900px,52vw)]">
-        <span className="self-start inline-flex items-center justify-center px-[0.9em] py-[0.8em] rounded-md bg-[#0B0D1C] text-white" style={{ ...TYPE.eyebrow, paddingRight: "calc(0.9em - 0.132em)" }}>Support</span>
+      <motion.div {...reveal()} className="order-1 lg:order-none relative px-5 md:px-[5%] py-10 md:py-14 lg:py-0 lg:h-full lg:flex lg:flex-col lg:justify-center lg:max-w-[min(900px,52vw)]">
+        <span className="self-start inline-flex items-center justify-center px-[0.9em] py-[0.8em] rounded-md bg-[#0B0D1C] max-md:bg-[#1E2FB8] text-white" style={{ ...TYPE.eyebrow, paddingRight: "calc(0.9em - 0.132em)" }}>Support</span>
         <RiseText as="h2" className="mt-5" style={{ ...TYPE.supportTitle, color: INK }}>
           Health Starts With
           <br />
@@ -568,9 +572,9 @@ export function Sharpen() {
 
         <motion.div {...side(40, 0.25)} className="order-2 md:order-3 md:pt-6 text-center md:text-left">
           <p className="text-[22px] md:text-[28px] leading-[1.25] tracking-tight">Book your blood test in the app. Pick a slot, and we collect your sample.</p>
-          <Link to="/waitlist" className="mt-5 inline-grid place-items-center h-11 px-6 rounded-full text-white text-[13px] font-bold hover:scale-105 active:scale-95 transition-transform" style={{ backgroundColor: BLUE }}>
-            Join The Waitlist
-          </Link>
+          <span className="mt-5 inline-grid place-items-center h-11 px-6 rounded-full text-white text-[13px] font-bold cursor-default select-none" style={{ backgroundColor: BLUE }}>
+            Coming Soon
+          </span>
         </motion.div>
       </div>
     </section>
@@ -695,16 +699,16 @@ export function Compare() {
       >
         <RiseText as="h2" style={TYPE.compareTitle} className="text-center text-white">Take Health Compares</RiseText>
 
-        <div className="mt-[clamp(28px,2.93vw,56.22px)] overflow-x-auto [scrollbar-width:thin]">
-          <div className="group/cmp relative min-w-0 md:min-w-[620px]">
+        <div className="mt-[clamp(28px,2.93vw,56.22px)] overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:[scrollbar-width:thin]">
+          <div className="group/cmp relative min-w-[560px] md:min-w-[620px]">
           {/* TAKE column highlight: grey glass, and on hover a blue fill with an arched top rises up it */}
           <div aria-hidden="true" className="absolute top-0 bottom-0 left-[46%] w-[13%] rounded-2xl overflow-hidden bg-white/20">
             <span
-              className="absolute inset-0 translate-y-full group-hover/cmp:translate-y-0 rounded-t-[50%_56px] group-hover/cmp:rounded-t-2xl transition-[transform,border-radius] duration-700 motion-reduce:transition-none"
+              className="absolute inset-0 translate-y-full [@media(hover:hover)]:group-hover/cmp:translate-y-0 rounded-t-[50%_56px] [@media(hover:hover)]:group-hover/cmp:rounded-t-2xl transition-[transform,border-radius] duration-700 motion-reduce:transition-none"
               style={{ background: "linear-gradient(180deg,#2347C9 0%,#1E2F8F 55%,#1A1745 100%)", transitionTimingFunction: "cubic-bezier(0.22,1,0.36,1)" }}
             />
           </div>
-          <table className="relative w-full table-fixed text-white border-collapse [hyphens:auto] [overflow-wrap:anywhere] md:[overflow-wrap:normal]" style={TYPE.compareRow}>
+          <table className="relative w-full table-fixed text-white border-collapse [overflow-wrap:break-word]" style={TYPE.compareRow}>
             <caption className="sr-only">TAKE compared with other health apps and the usual way</caption>
             <thead>
               <tr>
@@ -740,17 +744,35 @@ export function Compare() {
 // Measured from the Figma frame (1920 x 1442). The ring is 1174px across (61.15% of the width),
 // its top 420px down the section, so only its upper half shows. Each step has a dot on the ring
 // (angle: 0 = right, clockwise) and a label offset from that dot (% of the ring's width).
+// On phones the whole ring shows, so each step has its own spot (m: [angle, dx, dy]).
 const LOOP = [
-  { label: "Diagnose", angle: 180, dx: -12.4, dy: 0 },
-  { label: "Interpret", angle: 243.7, dx: -3.5, dy: -5.6 },
-  { label: "Personalise", angle: 298.1, dx: 11, dy: -3.3 },
-  { label: "Act", angle: 353, dx: 8, dy: -0.4 },
-  { label: "Measure", angle: 25.3, dx: 11.1, dy: 0 },
+  { label: "Diagnose", angle: 180, dx: -12.4, dy: 0, m: [148, 0, -8.6] },
+  { label: "Interpret", angle: 243.7, dx: -3.5, dy: -5.6, m: [192, 1.5, -8.6] },
+  { label: "Personalise", angle: 298.1, dx: 11, dy: -3.3, m: [32, 0, 10.5] },
+  { label: "Act", angle: 353, dx: 8, dy: -0.4, m: [324, 3, -10] },
+  { label: "Measure", angle: 25.3, dx: 11.1, dy: 0, m: [270, 0, -8.6] },
 ];
+const ringPoint = (deg) => {
+  const rad = (deg * Math.PI) / 180;
+  return [50 + 50 * Math.cos(rad), 50 + 50 * Math.sin(rad)];
+};
+
+function usePhone() {
+  const q = "(max-width: 767px)";
+  const [phone, setPhone] = React.useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  React.useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setPhone(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
 
 export function Loop() {
   const reduce = useReducedMotion();
   const reveal = useReveal();
+  const phone = usePhone();
   const [active, setActive] = React.useState(0);
   React.useEffect(() => {
     if (reduce) return undefined;
@@ -759,12 +781,21 @@ export function Loop() {
   }, [reduce]);
 
   return (
-    <section className="relative overflow-hidden bg-[#2F7FE0] text-white min-h-[640px] md:min-h-0 md:aspect-[1920/1442]">
+    <section className="relative overflow-hidden bg-[#2F7FE0] text-white aspect-[402/632] md:aspect-[1920/1442]">
+      {/* Phones: tall sky behind, the photo sits at the bottom and fades into it */}
+      <img src="/hero/loop-sky.webp" alt="" aria-hidden="true" className="md:hidden absolute inset-0 w-full h-full object-cover" />
       <motion.img
         src="/hero/loop.webp"
         alt="A father carrying his laughing son on his shoulders under a blue sky"
         loading="lazy"
-        className="absolute inset-0 w-full h-full object-cover object-[50%_55%]"
+        className="md:hidden absolute left-[-37%] bottom-[-5%] w-[178%] max-w-none h-auto [mask-image:linear-gradient(to_bottom,transparent_0%,black_30%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,black_30%)]"
+        {...(reduce ? {} : { initial: { scale: 1.06 }, whileInView: { scale: 1 }, viewport: { once: true }, transition: { duration: 2, ease: "easeOut" } })}
+      />
+      <motion.img
+        src="/hero/loop.webp"
+        alt="A father carrying his laughing son on his shoulders under a blue sky"
+        loading="lazy"
+        className="max-md:hidden absolute inset-0 w-full h-full object-cover object-[50%_55%]"
         {...(reduce ? {} : { initial: { scale: 1.1 }, whileInView: { scale: 1 }, viewport: { once: true }, transition: { duration: 2, ease: "easeOut" } })}
       />
       <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-[#1E64D8]/35 via-transparent to-transparent" />
@@ -775,18 +806,18 @@ export function Loop() {
         @media (prefers-reduced-motion:reduce){.tk-orbit,.tk-orbit-rev{animation:none}}
       `}</style>
 
-      <div className="relative px-5 md:px-[6.25%] pt-10 md:pt-[5.1%] flex flex-col md:flex-row md:items-start md:justify-between gap-4 md:gap-8">
-        <RiseText as="h2" style={TYPE.loopTitle} className="max-w-[9em]">
+      <div className="relative px-5 md:px-[6.25%] pt-[clamp(36px,11vw,56px)] md:pt-[5.1%] flex flex-col md:flex-row md:items-start md:justify-between gap-4 md:gap-8">
+        <RiseText as="h2" style={TYPE.loopTitle} className="max-w-[11em] md:max-w-[9em]">
           The Loop That Keeps You Young
         </RiseText>
-        <motion.p {...reveal(0.15)} className="md:w-[38%] md:shrink-0 max-md:max-w-[340px] md:pt-[0.35em]" style={TYPE.loopText}>
-          <b style={{ fontWeight: 500 }}>This is continuous health intelligence:</b> every action is measured, and every measurement shapes the next action
+        <motion.p {...reveal(0.15)} className="md:w-[38%] md:shrink-0 max-md:max-w-[340px] md:pt-[0.35em]" style={{ ...TYPE.loopText, ...(phone ? { fontSize: "clamp(16px,4.5vw,20px)", lineHeight: 1.2 } : {}) }}>
+          <b style={{ fontWeight: phone ? 600 : 500 }}>This is continuous health intelligence:</b> every action is measured, and every measurement shapes the next action
         </motion.p>
       </div>
 
       {/* Large ring, only its top half in view. It draws itself in when the section appears;
           the five steps then light up one after another. */}
-      <div className="absolute left-1/2 -translate-x-1/2 top-[48%] md:top-[29.1%] w-[70vw] md:w-[61.15%] aspect-square">
+      <div className="absolute left-1/2 -translate-x-1/2 top-[50%] md:top-[29.1%] w-[78vw] md:w-[61.15%] aspect-square">
         <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full overflow-visible" aria-hidden="true">
           <motion.circle
             cx="50" cy="50" r="49.8" fill="none" stroke="white" strokeWidth="0.28" strokeLinecap="round"
@@ -799,9 +830,8 @@ export function Loop() {
         </svg>
         <ol>
           {LOOP.map((s, i) => {
-            const rad = (s.angle * Math.PI) / 180;
-            const x = 50 + 50 * Math.cos(rad);
-            const y = 50 + 50 * Math.sin(rad);
+            const [x, y] = ringPoint(phone ? s.m[0] : s.angle);
+            const [dx, dy] = phone ? [s.m[1], s.m[2]] : [s.dx, s.dy];
             const on = i === active || reduce;
             return (
               <motion.li
@@ -813,12 +843,12 @@ export function Loop() {
               >
                 {/* Dot on the ring */}
                 <span aria-hidden="true" className="absolute w-0 h-0" style={{ left: `${x}%`, top: `${y}%` }}>
-                  <span className={`absolute -translate-x-1/2 -translate-y-1/2 w-[clamp(16px,1.98vw,38px)] h-[clamp(16px,1.98vw,38px)] rounded-full grid place-items-center transition-colors duration-500 ${on ? "bg-white/55" : "bg-white/30"}`}>
+                  <span className={`absolute -translate-x-1/2 -translate-y-1/2 w-[clamp(14px,1.98vw,38px)] h-[clamp(14px,1.98vw,38px)] rounded-full grid place-items-center transition-colors duration-500 ${on ? "bg-white/55" : "bg-white/30"}`}>
                     <span className="w-[30%] h-[30%] rounded-full bg-white" />
                   </span>
                 </span>
                 {/* Label beside its dot */}
-                <span className="absolute w-0 h-0 left-[var(--mx)] top-[var(--my)] md:left-[var(--lx)] md:top-[var(--ly)]" style={{ "--mx": `${x}%`, "--my": `${y}%`, "--lx": `${x + s.dx}%`, "--ly": `${y + s.dy}%` }}>
+                <span className="absolute w-0 h-0" style={{ left: `${x + dx}%`, top: `${y + dy}%` }}>
                   <span
                     style={TYPE.loopPill}
                     className={`absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-[1.15em] py-[0.4em] rounded-full backdrop-blur-md transition-[background-color,color] duration-500 ${
