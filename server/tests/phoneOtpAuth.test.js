@@ -148,6 +148,9 @@ test('otp/verify: existing user -> logged in with access + refresh token', async
   assert.equal(r.body._id, '64b000000000000000000001');
   assert.equal(jwt.verify(r.body.token, process.env.JWT_SECRET).id, '64b000000000000000000001');
   assert.match(r.body.refreshToken, /^[0-9a-f]{80}$/);
+  // The app picks onboarding / phone step / dashboard from these.
+  assert.equal(r.body.isOnboardingCompleted, false);
+  assert.equal(r.body.isPhoneVerified, true);
 });
 
 test('otp/verify: wrong code -> 400 OTP_INVALID with attemptsLeft, no login', async (t) => {

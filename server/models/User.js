@@ -24,6 +24,11 @@ const userSchema = new mongoose.Schema({
   emailVerificationCode: String,
   emailVerificationExpire: Date,
   isPhoneVerified: { type: Boolean, default: false },
+  // true once the user finishes the onboarding profile steps. Set by the app
+  // via PUT /api/auth/profile { onboardingCompleted: true }; never set back to
+  // false. Phone verification is NOT part of it. Existing users were backfilled
+  // by scripts/backfillOnboardingCompleted.js (filled profile -> true).
+  isOnboardingCompleted: { type: Boolean, default: false },
   profilePicture: { type: String }, // Cloudinary URL
   resetPasswordCode: String,
   resetPasswordExpire: Date,

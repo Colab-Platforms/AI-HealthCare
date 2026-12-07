@@ -562,6 +562,8 @@ exports.loginWithPhoneOtp = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -784,6 +786,8 @@ exports.verifyAuthOtp = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -1053,6 +1057,8 @@ exports.register = async (req, res) => {
       profile: await profileOf(user), // health facts from HealthProfile
       nutritionGoal: await healthGoalService.getNutritionGoal(user._id), // built from HealthGoal (field removed 26 Nov)
       subscription: user.subscription,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken
     });
@@ -1146,6 +1152,8 @@ exports.registerDoctor = async (req, res) => {
         specialization: doctor.specialization
       },
       message: 'Registration successful. Your profile is pending admin approval.',
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken
     });
@@ -1260,6 +1268,8 @@ exports.login = async (req, res) => {
         consent: user.consent,
         privacySettings: user.privacySettings,
         dataRetention: user.dataRetention,
+        isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+        isPhoneVerified: Boolean(user.isPhoneVerified),
         token: generateAccessToken(user._id),
         refreshToken: rawRefreshToken,
       };
@@ -1456,6 +1466,8 @@ exports.googleAuth = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -1636,6 +1648,8 @@ exports.appleAuth = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -1743,6 +1757,12 @@ exports.updateProfile = async (req, res) => {
       if (req.body.phone && req.body.phone !== user.phone) {
         user.phone = req.body.phone;
         user.isPhoneVerified = false;
+      }
+
+      // Sent by the app on the last onboarding step. One-way: a later profile
+      // edit can't put a user back into onboarding.
+      if (isTruthyFlag(req.body.onboardingCompleted) || isTruthyFlag(req.body.isOnboardingCompleted)) {
+        user.isOnboardingCompleted = true;
       }
 
       // Properly merge profile object and sanitize strict enums
