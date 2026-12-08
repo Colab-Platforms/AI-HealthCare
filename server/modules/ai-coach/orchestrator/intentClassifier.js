@@ -21,6 +21,12 @@ const REPLY_MODES = ['chat', 'specific', 'coaching'];
 const METRICS = ['steps', 'activity', 'workouts', 'sleep', 'recovery', 'heart', 'calories', 'protein', 'food', 'water', 'weight', 'sugar', 'bp', 'reports', 'goals', 'smoking', 'alcohol'];
 // Things the user says they did, to be logged in the app (after a yes).
 const LOG_KINDS = ['water', 'sleep', 'smoke', 'alcohol'];
+// Workouts and readings the user reports in chat (7 Dec), saved through the app's own code.
+const HEALTH_LOG_KINDS = ['exercise', 'bp', 'sugar', 'hba1c', 'weight'];
+const ACTIVITY_IDS = [...require('../../../config/activityCatalog').ACTIVITY_CATALOG.map((a) => a.id), 'unknown'];
+const INTENSITIES = ['low', 'medium', 'high', 'unknown'];
+const READING_UNITS = ['mg/dl', 'mmol/l', '%', 'kg', 'lb', 'none'];
+const SUGAR_CONTEXTS = ['fasting', 'after_meal', 'random', 'unknown'];
 const LOG_UNITS = ['glass', 'ml', 'litre', 'bottle', 'hours', 'minutes', 'count', 'none'];
 const DRINK_SIZES = ['small', 'medium', 'large', 'unknown'];
 const LOG_WHEN = ['today', 'last_night', 'yesterday'];
@@ -33,7 +39,7 @@ const FACT_TARGETS = [
 const SCHEMA = {
     type: 'object',
     additionalProperties: false,
-    required: ['intent', 'replyMode', 'askedMetrics', 'topics', 'specialists', 'timeframe', 'lookbackDays', 'symptoms', 'symptomUpdates', 'redFlag', 'distress', 'language', 'recommendsFoodOrSupplement', 'facts', 'mealLog', 'activityLogs'],
+    required: ['intent', 'replyMode', 'askedMetrics', 'topics', 'specialists', 'timeframe', 'lookbackDays', 'symptoms', 'symptomUpdates', 'redFlag', 'distress', 'language', 'recommendsFoodOrSupplement', 'facts', 'mealLog', 'activityLogs', 'healthLogs'],
     properties: {
         intent: { type: 'string', enum: INTENTS },
         replyMode: { type: 'string', enum: REPLY_MODES },
@@ -51,6 +57,25 @@ const SCHEMA = {
                     drinkType: { type: 'string' },
                     drinkSize: { type: 'string', enum: DRINK_SIZES },
                     when: { type: 'string', enum: LOG_WHEN },
+                },
+            },
+        },
+        healthLogs: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['kind', 'activity', 'minutes', 'intensity', 'systolic', 'diastolic', 'value', 'unit', 'sugarContext'],
+                properties: {
+                    kind: { type: 'string', enum: HEALTH_LOG_KINDS },
+                    activity: { type: 'string', enum: ACTIVITY_IDS },
+                    minutes: { type: 'number' },
+                    intensity: { type: 'string', enum: INTENSITIES },
+                    systolic: { type: 'number' },
+                    diastolic: { type: 'number' },
+                    value: { type: 'number' },
+                    unit: { type: 'string', enum: READING_UNITS },
+                    sugarContext: { type: 'string', enum: SUGAR_CONTEXTS },
                 },
             },
         },
@@ -128,6 +153,7 @@ Fields:
 - distress: true if the user sounds very upset, hopeless or panicked.
 - language: the language of the user's message. Hinglish = Hindi written in Latin letters, often mixed with English.
 - recommendsFoodOrSupplement: true if a good answer would recommend specific foods, meals, a diet plan or supplements.
+- healthLogs: a workout the user says THEY did, or a reading THEY took, to log for them (not plans, questions or old numbers they ask about). kind exercise: activity = the closest id from the list ("gym gaya" = gym_strength, "run kiya" = running, "walk" = walking), "unknown" if they did not say which; minutes = duration they said (1 hour = 60), else -1; intensity only if they said it (light = low, hard / tough = high), else unknown. kind bp: systolic and diastolic as said ("140 by 90"), a missing one -1. kind sugar: value + unit (mg/dl unless they said mmol), sugarContext fasting / after_meal / random only if they said it ("khali pet" = fasting, "khane ke baad" = after_meal), else unknown. kind hba1c: value, unit %. kind weight: value + unit kg or lb. Unused fields: numbers -1, activity unknown, intensity unknown, unit none, sugarContext unknown. If the previous assistant message asked for a missing detail of such a log and this message answers it, return the whole log again with the detail filled in. Empty otherwise.
 - mealLog: (water and alcoholic drinks are NOT meals: they go in activityLogs; a milk / juice / lassi / chai is a meal) isLogging = true when the user tells you what they ATE or DRANK (past or just now: "maine 2 roti dal khayi", "had oats for breakfast", "lunch was 500 kcal with 30 g protein"), not when asking what to eat. mealType as they said it, else "unknown". description = the food and quantities in short English ("2 roti, 1 bowl dal"). stated* = numbers the user SAID for the whole meal (kcal, grams), else -1. Never estimate them yourself. When isLogging is false: mealType "unknown", description "", all stated* -1.
 - facts: lasting facts about the user's own health in THIS message that belong in their profile (allergies, medicines, conditions, surgeries, family history, food intolerances (lactose, gluten: not allergies), mental health conditions the user says they have (anxiety, depression), physical disabilities (lasting: amputation, paralysis, polio, wheelchair user, low vision, hearing loss) vs injuries/limitations (pain or an injury that may heal), diet type, age, height, weight, smoking, alcohol, usual sleep hours (lifestyle.sleepHours: how long they sleep now, "I sleep 6 hours"), sleep goal (goals.sleepHoursPerNight: only when they ask to set or change their sleep goal / target, "make my sleep goal 7 hours"), stress level). Not today's symptoms, not moods, not one-off meals.
   - target: where it goes. value: the fact in short English ("Peanut", "Metformin 500mg", "Type 2 Diabetes", "knee pain", "vegetarian", "32", "170", "68.5", "current", "6", "high"). Units: age in years, height in cm, weight in kg (convert if given otherwise).
@@ -150,7 +176,7 @@ function fastPath(message) {
 
 function base(over = {}) {
     return {
-        intent: 'other', replyMode: 'coaching', askedMetrics: [], activityLogs: [],
+        intent: 'other', replyMode: 'coaching', askedMetrics: [], activityLogs: [], healthLogs: [],
         topics: [], specialists: [], timeframe: 'unspecified', lookbackDays: 0, symptoms: [], symptomUpdates: [],
         redFlag: false, distress: false, language: 'english', recommendsFoodOrSupplement: false, facts: [], mealLog: { ...NO_MEAL },
         source: 'model', ...over,
@@ -220,6 +246,24 @@ function sanitizeActivityLogs(logs) {
     });
 }
 
+// Numbers must be finite and positive, else "not said" (-1); value ranges are
+// checked later by the same check the app's screens use (utils/vitalReading).
+const pos = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max ? v : -1);
+function sanitizeHealthLogs(logs) {
+    if (!Array.isArray(logs)) return [];
+    return logs.filter((l) => l && HEALTH_LOG_KINDS.includes(l.kind)).slice(0, 4).map((l) => ({
+        kind: l.kind,
+        activity: ACTIVITY_IDS.includes(l.activity) ? l.activity : 'unknown',
+        minutes: pos(l.minutes, 1440),
+        intensity: INTENSITIES.includes(l.intensity) ? l.intensity : 'unknown',
+        systolic: pos(l.systolic, 10000),
+        diastolic: pos(l.diastolic, 10000),
+        value: pos(l.value, 10000),
+        unit: READING_UNITS.includes(l.unit) ? l.unit : 'none',
+        sugarContext: SUGAR_CONTEXTS.includes(l.sugarContext) ? l.sugarContext : 'unknown',
+    }));
+}
+
 function sanitize(raw) {
     const pick = (arr, allowed) => (Array.isArray(arr) ? [...new Set(arr.filter((x) => allowed.includes(x)))] : []);
     return base({
@@ -227,6 +271,7 @@ function sanitize(raw) {
         replyMode: REPLY_MODES.includes(raw.replyMode) ? raw.replyMode : 'coaching',
         askedMetrics: pick(raw.askedMetrics, METRICS),
         activityLogs: sanitizeActivityLogs(raw.activityLogs),
+        healthLogs: sanitizeHealthLogs(raw.healthLogs),
         topics: pick(raw.topics, TOPICS),
         specialists: pick(raw.specialists, SPECIALISTS),
         timeframe: TIMEFRAMES.includes(raw.timeframe) ? raw.timeframe : 'unspecified',
@@ -289,4 +334,4 @@ async function classify({ message, history = [], pendingQuestion = null, activeS
     }
 }
 
-module.exports = { classify, fastPath, keywordFallback, sanitize, sanitizeMealLog, sanitizeActivityLogs, SPECIALISTS, TOPICS, FACT_TARGETS, METRICS, REPLY_MODES, CLASSIFIER_SCHEMA: SCHEMA };
+module.exports = { classify, fastPath, keywordFallback, sanitize, sanitizeMealLog, sanitizeActivityLogs, sanitizeHealthLogs, SPECIALISTS, TOPICS, FACT_TARGETS, METRICS, REPLY_MODES, CLASSIFIER_SCHEMA: SCHEMA };

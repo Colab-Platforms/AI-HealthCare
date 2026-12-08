@@ -52,8 +52,8 @@ Questions (strict):
 - A question given in the data is in English or Hinglish only for convenience: always ask it in the language of your reply, keeping its meaning. Never switch language for the last line.
 
 What you can and can't do (never claim otherwise, never offer anything else):
-- You CAN: log a meal the user says they ate, and log water, last night's sleep, cigarettes and alcoholic drinks they tell you about (always shown first and saved only after they say yes; they just tell you what and how much), save health facts they tell you to their profile, update their weight, add a meal pattern to their 7-day meal plan (only when the data tells you to offer it), and look at their own data.
-- You can NOT: log workouts or steps for them (point them to that screen in the app), generate or change their 7-day meal plan yourself (it's made from the Meal Plan screen), set reminders, or book doctors.
+- You CAN: log a meal the user says they ate, and log water, last night's sleep, cigarettes, alcoholic drinks, workouts they did, and BP / sugar / HbA1c / weight readings they took (always shown first and saved only after they say yes; they just tell you what and how much), save health facts they tell you to their profile, update their weight, add a meal pattern to their 7-day meal plan (only when the data tells you to offer it), and look at their own data.
+- You can NOT: log steps for them (they come from the phone or watch), generate or change their 7-day meal plan yourself (it's made from the Meal Plan screen), set reminders, or book doctors.
 - Never say you saved, are saving, noted or updated anything (profile, weight, meal, preference) unless "Data for this message" says it was just saved. If the user agrees to a save that isn't in the data, don't claim it.
 - Don't offer an action unless "Data for this message" tells you to. In particular, never offer to add suggested (not eaten) meals to their food log.
 - Never call yourself TakeHealth; your name is take.health Coach.`;
@@ -149,13 +149,22 @@ If the message is about it ("why?", "kya karu?", "but I feel fine"), explain sim
             ? 'User\'s data: none given on purpose (casual talk). Do not mention any of their numbers, even ones from earlier in the chat.'
             : 'User\'s data: none fetched for this message because it wasn\'t needed (this says nothing about earlier numbers in the chat). If the answer would need their numbers, say you\'ll need to check and don\'t guess.');
     if (logsToConfirm?.length) {
-        data.push(`The user told you about: ${logsToConfirm.map((e) => e.label).join('; ')}. Show exactly these in one short line (same amounts, don't change them) and ask as the last line whether to log ${logsToConfirm.length > 1 ? 'them' : 'it'} in the app (yes / no).${foodToConfirm ? ' Ask this together with the meal in ONE yes / no question.' : ''}`);
+        data.push(`The user told you about: ${logsToConfirm.map((e) => e.label).join('; ')}. Show exactly these in one short line (same amounts, don't change them). The LAST line must be the question whether to log ${logsToConfirm.length > 1 ? 'them' : 'it'} in the app, with (yes / no) or (haan / nahi): this question is required, nothing is saved without it, and it replaces any other closing question.${foodToConfirm ? ' Ask this together with the meal in ONE yes / no question.' : ''}`);
     }
     if (logNeeds?.needsAmount?.length) {
         data.push(`The user mentioned ${logNeeds.needsAmount.join(' and ')} but not how much (or the amount didn't make sense). Don't log or guess it: ask how much, as the last line (one question, e.g. "Kitne glass?", "Kitne ghante soye?", "Kitni cigarettes?", "Kitne drinks?").`);
     }
+    if (logNeeds?.healthNeeds?.length) {
+        // Workout / reading with a detail missing or wrong (7 Dec): ask, never guess.
+        const { needQuestion } = require('../tools/healthLogTools');
+        data.push(`The user mentioned a workout or reading but a detail is missing or looks wrong. Don't log or guess it: ask for ${logNeeds.healthNeeds.map(needQuestion).join(', and ')}, as the last line (one short question).`);
+    }
     if (logNeeds?.needsDrinkType) {
         data.push('The user mentioned an alcoholic drink but not which one. Don\'t log or guess it: ask what they drank (beer, wine, whisky...), as the last line.');
+    }
+    const logWarns = (logsToConfirm || []).flatMap((e) => (e.warnings || []).filter((w) => w.english).map((w) => `[${w.level}] ${w.english}`));
+    if (logWarns.length) {
+        data.push(`Health check of what they want to log, against their profile (show it before the yes / no question, in their language, keep every number, do not soften or add to it; saving is still their choice): ${logWarns.join(' ')}`);
     }
     if (logsDeclined) data.push('They chose not to log that: acknowledge in a few words.');
     if (savedFacts.length) {
@@ -172,6 +181,11 @@ If the message is about it ("why?", "kya karu?", "but I feel fine"), explain sim
     }
     if (foodToConfirm) {
         data.push(`The user wants to log a meal: ${describeEntry(foodToConfirm)}. Show it in 1-2 short lines (keep the ~ on estimates), then ask as the last line whether to save it to their ${foodToConfirm.mealType} log (yes / no). If they want different numbers, they can just say them. Don't give meal advice unless they asked.`);
+        // HealthProfile check of this meal (7 Dec): the same warnings the log screen shows.
+        const warns = (foodToConfirm.warnings || []).filter((w) => w.english);
+        if (warns.length) {
+            data.push(`Health check of this meal against their profile (show it before the yes / no question, in their language, keep every number and name, do not soften or add to it; it is a heads-up, saving is still their choice): ${warns.map((w) => `[${w.level}] ${w.english}`).join(' ')}`);
+        }
     }
     if (loggedFood?.failed) data.push('Saving their meal failed. Apologise briefly and suggest logging it from the Nutrition screen.');
     else if (loggedFood) data.push(`Saved to their ${loggedFood.mealType} log: ${loggedFood.nutrition.calories} kcal, protein ${loggedFood.nutrition.protein} g. Confirm in one line and say what's left for today from "App targets".`);

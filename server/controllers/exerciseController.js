@@ -99,130 +99,134 @@ async function getCachedUserWeight(userId) {
   return weight;
 }
 
+// Save one workout: validation, calories, pace / steps, wearable heart rate,
+// daily summaries, activity log, points. Shared by POST /api/exercise/log and
+// the AI coach chat ("aaj 30 min run kiya") so both save the same way (7 Dec).
+//   user: { _id, ... }; body: the same fields as the API; opts.req for the
+//   activity log's IP / agent; opts.guard=false skips the coach opener check
+//   (the chat is already open).
+// Returns { ok: false, status, message } or { ok: true, exerciseLog, gamification, guard }.
+async function logExerciseInternal(user, body = {}, { req = null, guard = true } = {}) {
+  const {
+    activityType,
+    duration,
+    distance,
+    avgPace,
+    avgHeartRate,
+    minHeartRate,
+    maxHeartRate,
+    elevationGain,
+    exercises,
+    intensity,
+    notes,
+    timestamp,
+    startTime,
+    endTime,
+    caloriesBurned: manualCalories
+  } = body;
+
+  if (!activityType || !duration) {
+    return { ok: false, status: 400, message: 'Activity type and duration are required' };
+  }
+  if (!isValidActivityId(activityType)) {
+    return { ok: false, status: 400, message: `Unknown activity type: ${activityType}` };
+  }
+  if (!isValidDurationMinutes(duration)) {
+    return { ok: false, status: 400, message: DURATION_ERROR };
+  }
+
+  const weightKg = await getCachedUserWeight(user._id);
+  const { calories, metValue } = ExerciseLog.calculateCalories(activityType, intensity, duration, weightKg);
+
+  const resolvedAvgPace = avgPace !== undefined ? Number(avgPace) : estimateAvgPace(duration, distance);
+  const resolvedSteps = body.steps !== undefined
+    ? Number(body.steps)
+    : estimateSteps(activityType, distance);
+
+  const manualHrFields = { avgHeartRate, minHeartRate, maxHeartRate };
+  const { fields: wearableHrFields, usedWearable } = await resolveHeartRateForWindow(
+    user._id, startTime, endTime, manualHrFields
+  );
+
+  const hasManualHr = avgHeartRate !== undefined || minHeartRate !== undefined || maxHeartRate !== undefined;
+  let source = 'manual';
+  if (usedWearable) source = hasManualHr ? 'hybrid' : 'wearable_sync';
+
+  const exerciseLog = new ExerciseLog({
+    userId: user._id,
+    activityType,
+    duration: Number(duration),
+    distance: distance !== undefined ? Number(distance) : undefined,
+    avgPace: resolvedAvgPace,
+    steps: resolvedSteps,
+    avgHeartRate: avgHeartRate !== undefined ? Number(avgHeartRate) : wearableHrFields.avgHeartRate,
+    minHeartRate: minHeartRate !== undefined ? Number(minHeartRate) : wearableHrFields.minHeartRate,
+    maxHeartRate: maxHeartRate !== undefined ? Number(maxHeartRate) : wearableHrFields.maxHeartRate,
+    heartRateZones: wearableHrFields.heartRateZones,
+    elevationGain: elevationGain !== undefined ? Number(elevationGain) : undefined,
+    exercises: Array.isArray(exercises) ? exercises : undefined,
+    intensity: intensity || 'medium',
+    notes,
+    source,
+    startTime: startTime ? new Date(startTime) : undefined,
+    endTime: endTime ? new Date(endTime) : undefined,
+    caloriesBurned: Number(manualCalories) > 0 ? Number(manualCalories) : calories,
+    metValue,
+    timestamp: (() => {
+      if (startTime) return new Date(startTime);
+      const inputDate = timestamp || body.date;
+      if (inputDate && typeof inputDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(inputDate)) {
+        const [y, m, d] = inputDate.split('-').map(Number);
+        return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
+      }
+      return inputDate ? new Date(inputDate) : new Date();
+    })()
+  });
+
+  const guardPromise = guard ? guardLoggedWorkout(user, exerciseLog) : Promise.resolve(NO_GUARD);
+
+  await exerciseLog.save();
+
+  await updateDailyExerciseSummary(user._id, exerciseLog.timestamp);
+
+  // Workout calories only reach the daily calorie budget once NutritionSummary
+  // recomputes — without this, a workout with no food-log action that day
+  // would show a stale (zero) caloriesBurned until something else triggered it.
+  const dateStr = exerciseLog.timestamp.toISOString().split('T')[0];
+  await require('./nutritionController').updateDailySummaryInternal(user._id, dateStr).catch(err => {
+    console.error('[Exercise] NutritionSummary recompute failed:', err.message);
+  });
+  cache.delete(`dashboard:${user._id}`);
+
+  await logActivity(user._id, 'LOG_EXERCISE', 'fitness', {
+    activityType,
+    duration: exerciseLog.duration,
+    caloriesBurned: exerciseLog.caloriesBurned
+  }, req);
+
+  const gamificationResult = await gamificationService
+    .awardPoints(user._id, 'workout', `Logged ${activityType.replace('_', ' ')}`, activityType)
+    .catch((err) => {
+      console.error('Gamification Error:', err);
+      return null;
+    });
+
+  return { ok: true, exerciseLog, gamification: gamificationResult, guard: await guardPromise };
+}
+exports.logExerciseInternal = logExerciseInternal;
+
 // Log a new exercise session
 exports.logExercise = async (req, res) => {
   try {
-    const {
-      activityType,
-      duration,
-      distance,
-      avgPace,
-      avgHeartRate,
-      minHeartRate,
-      maxHeartRate,
-      elevationGain,
-      exercises,
-      intensity,
-      notes,
-      timestamp,
-      startTime,
-      endTime,
-      caloriesBurned: manualCalories
-    } = req.body;
-
-    if (!activityType || !duration) {
-      return res.status(400).json({
-        success: false,
-        message: 'Activity type and duration are required'
-      });
-    }
-
-    if (!isValidActivityId(activityType)) {
-      return res.status(400).json({
-        success: false,
-        message: `Unknown activity type: ${activityType}`
-      });
-    }
-
-    if (!isValidDurationMinutes(duration)) {
-      return res.status(400).json({ success: false, message: DURATION_ERROR });
-    }
-
-    const weightKg = await getCachedUserWeight(req.user._id);
-    const { calories, metValue } = ExerciseLog.calculateCalories(activityType, intensity, duration, weightKg);
-
-    const resolvedAvgPace = avgPace !== undefined ? Number(avgPace) : estimateAvgPace(duration, distance);
-    const resolvedSteps = req.body.steps !== undefined
-      ? Number(req.body.steps)
-      : estimateSteps(activityType, distance);
-
-    const manualHrFields = { avgHeartRate, minHeartRate, maxHeartRate };
-    const { fields: wearableHrFields, usedWearable } = await resolveHeartRateForWindow(
-      req.user._id, startTime, endTime, manualHrFields
-    );
-
-    const hasManualHr = avgHeartRate !== undefined || minHeartRate !== undefined || maxHeartRate !== undefined;
-    let source = 'manual';
-    if (usedWearable) source = hasManualHr ? 'hybrid' : 'wearable_sync';
-
-    const exerciseLog = new ExerciseLog({
-      userId: req.user._id,
-      activityType,
-      duration: Number(duration),
-      distance: distance !== undefined ? Number(distance) : undefined,
-      avgPace: resolvedAvgPace,
-      steps: resolvedSteps,
-      avgHeartRate: avgHeartRate !== undefined ? Number(avgHeartRate) : wearableHrFields.avgHeartRate,
-      minHeartRate: minHeartRate !== undefined ? Number(minHeartRate) : wearableHrFields.minHeartRate,
-      maxHeartRate: maxHeartRate !== undefined ? Number(maxHeartRate) : wearableHrFields.maxHeartRate,
-      heartRateZones: wearableHrFields.heartRateZones,
-      elevationGain: elevationGain !== undefined ? Number(elevationGain) : undefined,
-      exercises: Array.isArray(exercises) ? exercises : undefined,
-      intensity: intensity || 'medium',
-      notes,
-      source,
-      startTime: startTime ? new Date(startTime) : undefined,
-      endTime: endTime ? new Date(endTime) : undefined,
-      caloriesBurned: Number(manualCalories) > 0 ? Number(manualCalories) : calories,
-      metValue,
-      timestamp: (() => {
-        if (startTime) return new Date(startTime);
-        const inputDate = timestamp || req.body.date;
-        if (inputDate && typeof inputDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(inputDate)) {
-          const [y, m, d] = inputDate.split('-').map(Number);
-          return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
-        }
-        return inputDate ? new Date(inputDate) : new Date();
-      })()
-    });
-
-    const guardPromise = guardLoggedWorkout(req.user, exerciseLog);
-
-    await exerciseLog.save();
-
-    await updateDailyExerciseSummary(req.user._id, exerciseLog.timestamp);
-
-    // Workout calories only reach the daily calorie budget once NutritionSummary
-    // recomputes — without this, a workout with no food-log action that day
-    // would show a stale (zero) caloriesBurned until something else triggered it.
-    const dateStr = exerciseLog.timestamp.toISOString().split('T')[0];
-    await require('./nutritionController').updateDailySummaryInternal(req.user._id, dateStr).catch(err => {
-      console.error('[Exercise] NutritionSummary recompute failed:', err.message);
-    });
-    cache.delete(`dashboard:${req.user._id}`);
-
-    await logActivity(req.user._id, 'LOG_EXERCISE', 'fitness', {
-      activityType,
-      duration: exerciseLog.duration,
-      caloriesBurned: exerciseLog.caloriesBurned
-    }, req);
-
-    const gamificationResult = await gamificationService
-      .awardPoints(req.user._id, 'workout', `Logged ${activityType.replace('_', ' ')}`, activityType)
-      .catch((err) => {
-        console.error('Gamification Error:', err);
-        return null;
-      });
-
-    const guard = await guardPromise;
-
+    const out = await logExerciseInternal(req.user, req.body, { req });
+    if (!out.ok) return res.status(out.status).json({ success: false, message: out.message });
     res.json({
       success: true,
-      exerciseLog,
-      gamification: gamificationResult,
+      exerciseLog: out.exerciseLog,
+      gamification: out.gamification,
       // Health-profile check (additive): coach != null -> open the coach with coach.text.
-      profileAlerts: guard.alerts,
-      coach: guard.coach,
+      profileAlerts: out.guard.alerts,
+      coach: out.guard.coach,
       message: 'Exercise logged successfully'
     });
   } catch (error) {

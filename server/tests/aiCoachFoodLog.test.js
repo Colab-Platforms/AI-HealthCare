@@ -142,3 +142,37 @@ test('English chat: "yes" to a meal gets the English fixed reply (regression: a 
     assert.match(yes.reply, /^Done, saved to your breakfast log: 300 kcal/);
     assert.match(yes.reply, /Left for today: 2100 kcal\./);
 });
+
+test('7 Dec: a meal logged from chat gets the same HealthProfile check as the log screen (BP readings, allergy)', async () => {
+    const foodRules = require('../modules/health-profile/services/activityGuard/foodRules');
+    const hp = {
+        allergies: { state: 'has_items', items: [{ allergen: 'Peanut', type: 'food', severity: 'severe' }] },
+        vitalFindings: { bp: { status: 'high', avgSystolic: 151, avgDiastolic: 95, readings: 3, lastAt: new Date(Date.now() - 86400000) } },
+    };
+    const tools = createFoodLogTools({
+        estimateFood: async () => ({ foodName: 'Paratha with achaar', nutrition: { calories: 400, protein: 8, carbs: 50, fats: 18, sodium: 900 }, dishes: [{ name: 'Paratha with achaar' }] }),
+        checkMealHealth: async (_id, entry) => foodRules.checkMeal({ dishes: entry.dishes, meal: entry.totals }, foodRules.foodFacts(hp), { mode: 'logged' }),
+        logger: { warn: () => {} },
+    });
+    const e = await tools.prepare(USER, { isLogging: true, description: 'paratha with achaar', mealType: 'lunch' }, NOW);
+    assert.ok(e.warnings.some((w) => w.code === 'meal_vital_bp' && /151\/95/.test(w.english)), JSON.stringify(e.warnings));
+
+    const nuts = await createFoodLogTools({
+        estimateFood: async () => ({ foodName: 'Peanut chikki', nutrition: { calories: 200 }, dishes: [{ name: 'Peanut chikki' }] }),
+        checkMealHealth: async (_id, entry) => foodRules.checkMeal({ dishes: entry.dishes, meal: entry.totals }, foodRules.foodFacts(hp), { mode: 'logged' }),
+        logger: { warn: () => {} },
+    }).prepare(USER, { isLogging: true, description: 'peanut chikki' }, NOW);
+    assert.ok(nuts.warnings.some((w) => /allerg/i.test(w.code)), JSON.stringify(nuts.warnings));
+
+    const broken = await createFoodLogTools({ estimateFood: async () => null, checkMealHealth: async () => { throw new Error('db down'); }, logger: { warn: () => {} } })
+        .prepare(USER, { isLogging: true, description: 'dal rice' }, NOW);
+    assert.deepEqual(broken.warnings, []); // a failed check never blocks the log
+});
+
+test('7 Dec: the confirm prompt carries the health check before the yes / no', () => {
+    const { buildRequest } = require('../modules/ai-coach/response/responseGenerator');
+    const entry = buildEntry({ isLogging: true, description: 'achaar paratha', mealType: 'lunch' }, null, NOW);
+    entry.warnings = [{ code: 'meal_vital_bp', level: 'caution', english: 'Your home BP readings: average 151/95 over 3 readings (high).' }];
+    const req = buildRequest({ message: 'maine achaar paratha khaya', foodToConfirm: entry });
+    assert.match(JSON.stringify(req), /Health check of this meal against their profile.*151\/95/);
+});
