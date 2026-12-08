@@ -57,4 +57,16 @@ async function saveVitalReading(userId, input = {}) {
     return { ok: true, metric };
 }
 
-module.exports = { saveVitalReading, VITAL_TYPES };
+// Delete a BP / sugar / HbA1c reading and rebuild vitalFindings (8 Dec, the
+// coach's "undo"). Weight is not deleted here: it also moved the profile
+// weight, BMI and goal, so it is changed from the weight screen.
+// -> the deleted reading, or null when not this user's / not one of these types.
+async function deleteVitalReading(userId, id) {
+    const metric = await HealthMetric.findOneAndDelete({ _id: id, userId, type: { $in: [...VITAL_TYPES] } });
+    if (!metric) return null;
+    await rebuildVitalFindingsSafe(userId);
+    await cache.delete(`dashboard:${userId}`);
+    return metric;
+}
+
+module.exports = { saveVitalReading, deleteVitalReading, VITAL_TYPES };

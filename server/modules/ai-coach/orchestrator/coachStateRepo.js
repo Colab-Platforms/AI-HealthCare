@@ -5,7 +5,7 @@
 // In the graph, askedLog is { [field]: Date }; in Mongo it is
 // [{ field, askedAt }] (field names contain dots, which Map keys can't).
 
-const KEYS = ['pendingQuestion', 'pendingConfirm', 'pendingRequest', 'pendingFoodLog', 'pendingMealPref', 'lastSaved', 'lastLanguage', 'lastChatAt', 'lastOpenerAt', 'pendingOffer', 'pendingLog'];
+const KEYS = ['pendingQuestion', 'pendingConfirm', 'pendingRequest', 'pendingFoodLog', 'pendingMealPref', 'lastSaved', 'lastLanguage', 'lastChatAt', 'lastOpenerAt', 'pendingOffer', 'pendingLog', 'lastLogged', 'pendingDoctor'];
 
 function toDoc(state = {}) {
     const doc = {};
@@ -30,6 +30,8 @@ function fromDoc(doc) {
         pendingMealPref: doc.pendingMealPref?.replyText ? doc.pendingMealPref : null,
         pendingFoodLog: doc.pendingFoodLog?.entry ? doc.pendingFoodLog : null,
         lastSaved: doc.lastSaved?.items?.length ? doc.lastSaved : null,
+        lastLogged: doc.lastLogged?.items?.length ? doc.lastLogged : null,
+        pendingDoctor: doc.pendingDoctor?.key ? doc.pendingDoctor : null,
         lastLanguage: doc.lastLanguage || null,
         lastChatAt: doc.lastChatAt || null,
         lastOpenerAt: doc.lastOpenerAt || null,
@@ -40,7 +42,21 @@ function fromDoc(doc) {
     };
 }
 
+// The card's fields that carry its confirmId.
+const CARD_FIELDS = ['pendingConfirm', 'pendingFoodLog', 'pendingLog', 'pendingDoctor'];
+
 const mongoRepo = {
+    // Claim a card's answer once (8 Dec): true for the first caller only.
+    async claimConfirm(userId, confirmId) {
+        if (!confirmId) return false;
+        const CoachState = require('../models/CoachState');
+        const r = await CoachState.updateOne(
+            { user: userId, lastConfirmId: { $ne: confirmId }, $or: CARD_FIELDS.map((f) => ({ [`${f}.confirmId`]: confirmId })) },
+            { $set: { lastConfirmId: confirmId } },
+        );
+        return r.modifiedCount === 1;
+    },
+
     async load(userId) {
         const CoachState = require('../models/CoachState');
         return fromDoc(await CoachState.findOne({ user: userId }).lean());
@@ -67,6 +83,13 @@ function createMemoryCoachStateRepo(initial = {}) {
     return {
         store,
         async load(userId) { return fromDoc(store.get(String(userId))); },
+        async claimConfirm(userId, confirmId) {
+            const doc = store.get(String(userId));
+            if (!confirmId || !doc || doc.lastConfirmId === confirmId) return false;
+            if (!CARD_FIELDS.some((f) => doc[f]?.confirmId === confirmId)) return false;
+            doc.lastConfirmId = confirmId;
+            return true;
+        },
         async save(userId, state) {
             const CoachState = require('../models/CoachState');
             const doc = toDoc(state);
@@ -79,6 +102,9 @@ function createMemoryCoachStateRepo(initial = {}) {
             const stored = model.toObject({ depopulate: true, versionKey: false });
             delete stored._id;
             delete stored.user;
+            // Like the Mongo save: lastConfirmId is not the graph's to write.
+            const prev = store.get(String(userId));
+            if (prev?.lastConfirmId) stored.lastConfirmId = prev.lastConfirmId;
             store.set(String(userId), JSON.parse(JSON.stringify(stored)));
         },
     };

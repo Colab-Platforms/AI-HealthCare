@@ -74,6 +74,7 @@ function createFoodLogTools({
         return out?.data || null;
     },
     saveMealLog = (args) => require('../../../services/foodLogService').saveMealLog(args),
+    deleteMealLog = (userId, id) => require('../../../controllers/nutritionController').deleteFoodLogInternal(userId, id),
     // The same HealthProfile food rules the log / scan screens run (7 Dec):
     // allergy, diet, medicine-food, report and home BP / sugar. Pure rules on
     // the profile, not the activity guard service: the user is already in the
@@ -125,7 +126,13 @@ function createFoodLogTools({
         });
     }
 
-    return { prepare, save, estimate };
+    // "undo" (8 Dec): the same delete code as the food log screen. -> boolean
+    async function undo(userId, id) {
+        if (!id) return false;
+        return Boolean(await deleteMealLog(userId, id));
+    }
+
+    return { prepare, save, estimate, undo };
 }
 
 module.exports = { createFoodLogTools, buildEntry, describeEntry, mealTypeFromTime };

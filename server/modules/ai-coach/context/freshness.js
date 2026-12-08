@@ -27,11 +27,13 @@ async function defaultLoad(userId, now) {
         HealthMetric.findOne({ userId, type: 'blood_sugar' }).sort({ recordedAt: -1 }).select('value recordedAt').lean(),
         HealthReport.findOne({ user: userId, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).select('createdAt reportDate reportType aiAnalysis.metrics').lean(),
     ]);
-    const [vaultFiles, foodDays, workouts] = await Promise.all([
+    const [vaultFiles, foodDays, workouts, doctorQuestions] = await Promise.all([
         VaultReport.find({ userId, status: 'active', createdAt: { $gt: report?.createdAt || new Date(0), $gte: new Date(now.getTime() - 30 * DAY) } })
             .sort({ createdAt: -1 }).limit(3).select('_id title createdAt').lean(),
         NutritionSummary.countDocuments({ userId, date: { $gte: since14 }, totalCalories: { $gt: 0 } }),
         ExerciseLog.countDocuments({ userId, timestamp: { $gte: since14 } }),
+        // Open "Has a doctor told you ...?" questions (reports + home readings, 8 Dec).
+        require('../../health-profile/services/doctorQuestions').listOpen(userId).catch(() => []),
     ]);
 
     const weights = [
@@ -48,6 +50,7 @@ async function defaultLoad(userId, now) {
         report: report ? { at: report.reportDate || report.createdAt, type: report.reportType || 'report', abnormal } : null,
         vaultFiles: vaultFiles.map((v) => ({ id: String(v._id), title: v.title, at: v.createdAt })),
         activity: { foodDays14: foodDays, workouts14: workouts },
+        doctorQuestions,
     };
 }
 

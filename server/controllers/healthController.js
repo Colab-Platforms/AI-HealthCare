@@ -1084,46 +1084,15 @@ exports.setReportOwner = async (req, res) => {
  */
 exports.answerProfileSuggestion = async (req, res) => {
   try {
-    const { answer, option } = req.body || {};
-    if (!['yes', 'no'].includes(answer)) {
-      return res.status(400).json({ success: false, code: 'INVALID_ANSWER', message: "answer must be 'yes' or 'no'" });
+    // Same code as the AI coach chat (health-profile/services/doctorQuestions, 8 Dec).
+    const dq = require('../modules/health-profile/services/doctorQuestions');
+    const out = await dq.answerReportSuggestion(req.user._id, req.params.id, req.params.key, req.body || {});
+    if (out.status !== 200) {
+      return res.status(out.status).json({ success: false, code: out.code, message: out.message, ...(out.suggestion ? { suggestion: out.suggestion } : {}) });
     }
-    const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id }).select('profileSuggestions owner').lean();
-    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
-    const s = (report.profileSuggestions || []).find((x) => x.key === req.params.key);
-    if (!s) return res.status(404).json({ success: false, code: 'SUGGESTION_NOT_FOUND', message: 'No such question on this report' });
-    if (s.status !== 'pending') return res.status(409).json({ success: false, code: 'ALREADY_ANSWERED', message: 'Already answered', suggestion: s });
-
-    let picked;
-    if (answer === 'yes') {
-      picked = option || (s.options || [])[0];
-      if (!(s.options || []).includes(picked)) {
-        return res.status(400).json({ success: false, code: 'INVALID_OPTION', message: `option must be one of: ${(s.options || []).join(', ')}` });
-      }
-    }
-    // Claim the question first (pending -> answered) so two taps never add twice.
-    const claimed = await HealthReport.updateOne(
-      { _id: report._id, profileSuggestions: { $elemMatch: { key: s.key, status: 'pending' } } },
-      { $set: { 'profileSuggestions.$.status': answer === 'yes' ? 'added' : 'declined', 'profileSuggestions.$.answer': picked, 'profileSuggestions.$.answeredAt': new Date() } },
-    );
-    if (!claimed.modifiedCount) return res.status(409).json({ success: false, code: 'ALREADY_ANSWERED', message: 'Already answered' });
-
-    if (answer === 'yes') {
-      try {
-        await require('../modules/health-profile/services/profileWriteService')
-          .addItem(req.user._id, 'conditions', { name: picked, status: 'active' }, { source: 'report', verified: true });
-      } catch (err) {
-        // Put the question back so the user can try again.
-        await HealthReport.updateOne(
-          { _id: report._id, 'profileSuggestions.key': s.key },
-          { $set: { 'profileSuggestions.$.status': 'pending' }, $unset: { 'profileSuggestions.$.answer': 1, 'profileSuggestions.$.answeredAt': 1 } },
-        );
-        throw err;
-      }
-    }
-    cache.delete(`reports:${req.user._id}`);
-    const fresh = await HealthReport.findById(report._id).select('profileSuggestions').lean();
-    res.json({ success: true, suggestion: fresh.profileSuggestions.find((x) => x.key === s.key) });
+    // A "yes" here also closes the same question raised by home readings.
+    if ((req.body || {}).answer === 'yes') await dq.closeCovered(req.user._id);
+    res.json({ success: true, suggestion: out.suggestion });
   } catch (error) {
     console.error('answerProfileSuggestion failed:', error.message);
     res.status(error.status === 400 ? 400 : 500).json({ success: false, message: error.status === 400 ? error.message : 'Could not save your answer' });

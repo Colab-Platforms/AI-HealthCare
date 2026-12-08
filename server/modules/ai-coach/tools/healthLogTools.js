@@ -85,6 +85,9 @@ function createHealthLogTools({
         .logExerciseInternal({ _id: userId }, { activityType: entry.activityType, duration: entry.duration, intensity: entry.intensity, timestamp: now, notes: 'Logged via AI coach' }, { guard: false }),
     saveReading = (userId, entry, now) => require('../../../services/vitalLogService')
         .saveVitalReading(userId, { type: entry.type, value: entry.value, unit: entry.unit, systolic: entry.systolic, diastolic: entry.diastolic, readingContext: entry.readingContext, recordedAt: now, notes: 'Logged via AI coach' }),
+    // "undo" (8 Dec): the same delete code as the app's screens.
+    deleteWorkout = (userId, id) => require('../../../controllers/exerciseController').deleteExerciseLogInternal(userId, id),
+    deleteReading = (userId, id) => require('../../../services/vitalLogService').deleteVitalReading(userId, id),
     logger = console,
 } = {}) {
     // -> { entries: [...], needs: [{ kind, ask, ... }] }
@@ -117,7 +120,8 @@ function createHealthLogTools({
         for (const e of entries) {
             try {
                 const out = e.kind === 'exercise' ? await saveWorkout(userId, e, now) : await saveReading(userId, e, now);
-                results.push({ kind: e.kind, label: e.label, ok: Boolean(out?.ok), detail: out?.ok ? null : out?.message || null });
+                const id = out?.exerciseLog?._id || out?.metric?._id || null;
+                results.push({ kind: e.kind, label: e.label, ok: Boolean(out?.ok), detail: out?.ok ? null : out?.message || null, id: id ? String(id) : null });
             } catch (err) {
                 logger.error(`[AICoach] ${e.kind} log not saved: ${err.message}`);
                 results.push({ kind: e.kind, label: e.label, ok: false, detail: null });
@@ -126,7 +130,24 @@ function createHealthLogTools({
         return results;
     }
 
-    return { prepare, save };
+    // Undo saved logs: -> [{ kind, label, ok }]. Weight is not undone here
+    // (it moved the profile weight); the reply sends them to the weight screen.
+    async function undo(userId, items = []) {
+        const out = [];
+        for (const it of items) {
+            if (!it?.id || it.kind === 'weight') { out.push({ kind: it?.kind, label: it?.label, ok: false }); continue; }
+            try {
+                const gone = it.kind === 'exercise' ? await deleteWorkout(userId, it.id) : await deleteReading(userId, it.id);
+                out.push({ kind: it.kind, label: it.label, ok: Boolean(gone) });
+            } catch (err) {
+                logger.error(`[AICoach] undo ${it.kind} failed: ${err.message}`);
+                out.push({ kind: it.kind, label: it.label, ok: false });
+            }
+        }
+        return out;
+    }
+
+    return { prepare, save, undo };
 }
 
 // What to ask for a missing / wrong detail (English; the reply model speaks the user's language).

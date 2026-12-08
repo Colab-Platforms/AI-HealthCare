@@ -83,7 +83,8 @@ test('old app (no opt-in): only token events, never typed events', async () => {
     await withEnv(ON, async () => {
         const h = harness({ query: 'I am allergic to dust' });
         assert.equal(await handleCoachV2({ req: h.req, ...h.io, deps: fakeDeps({ facts: [NOTE] }) }), true);
-        assert.deepEqual(h.out.tokens, ['Noted.']);
+        // 8 Dec: the model's "Noted." asked nothing, so the server adds the card's question.
+        assert.deepEqual(h.out.tokens, ['Noted.', '\n\nShall I save to your profile? (yes / no)']);
         assert.deepEqual(h.out.events, []);
         assert.equal(h.out.finished, 1);
     });

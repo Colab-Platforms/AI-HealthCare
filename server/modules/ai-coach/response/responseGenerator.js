@@ -79,7 +79,7 @@ function findingsBlock(results) {
 /**
  * @returns { system, messages } for client.messages.stream
  */
-function buildRequest({ message, history = [], userName, profileContext, classification = {}, specialistResults = [], gapQuestion = null, confirmFacts = [], savedFacts = [], undoneCount = 0, targets = null, checkInInstruction = null, activeSymptoms = [], symptomChanges = [], mealOffer = false, savedMealPatterns = null, mealPrefDeclined = false, foodToConfirm = null, loggedFood = null, foodLogDeclined = false, exerciseCaution = false, fallCaution = false, droppedRequest = null, replyMode = 'coaching', focusMetrics = [], unavailableMetrics = [], logsToConfirm = null, logNeeds = null, logsDeclined = false, activityAlert = null }) {
+function buildRequest({ message, history = [], userName, profileContext, classification = {}, specialistResults = [], gapQuestion = null, confirmFacts = [], savedFacts = [], undoneCount = 0, targets = null, checkInInstruction = null, activeSymptoms = [], symptomChanges = [], mealOffer = false, savedMealPatterns = null, mealPrefDeclined = false, foodToConfirm = null, loggedFood = null, foodLogDeclined = false, exerciseCaution = false, fallCaution = false, droppedRequest = null, replyMode = 'coaching', focusMetrics = [], unavailableMetrics = [], logsToConfirm = null, logNeeds = null, logsDeclined = false, activityAlert = null, loggedActivities = null, reaskCard = null, droppedCard = null, alreadyLogged = null }) {
     const hinglish = ['hinglish', 'hindi'].includes(classification.language);
     const turns = history.slice(-HISTORY_TURNS * 2)
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
@@ -167,6 +167,20 @@ If the message is about it ("why?", "kya karu?", "but I feel fine"), explain sim
         data.push(`Health check of what they want to log, against their profile (show it before the yes / no question, in their language, keep every number, do not soften or add to it; saving is still their choice): ${logWarns.join(' ')}`);
     }
     if (logsDeclined) data.push('They chose not to log that: acknowledge in a few words.');
+    // The card (8 Dec): one answer covered facts + logs; logs saved with it.
+    const savedLogs = (loggedActivities || []).filter((r) => r.ok).map((r) => r.label);
+    if (savedLogs.length) data.push(`Also just logged in the app: ${savedLogs.join('; ')}. Mention it in a few words.`);
+    const failedLogs = (loggedActivities || []).filter((r) => !r.ok).map((r) => r.label);
+    if (failedLogs.length) data.push(`These could not be saved: ${failedLogs.join('; ')}. Say so in a few words and that they can add it from the app screen.`);
+    if (reaskCard?.length) {
+        data.push(`They did not answer the earlier "save this?" question (${reaskCard.join('; ')}); nothing is saved yet. Answer their message first, then as the LAST line ask again whether to save it, with (yes / no) or (haan / nahi).`);
+    }
+    if (alreadyLogged?.length) {
+        data.push(`Already logged a few minutes ago (do not log or offer it again): ${alreadyLogged.join('; ')}.`);
+    }
+    if (droppedCard?.length) {
+        data.push(`Not saved, because they did not confirm it: ${droppedCard.join('; ')}. Say so in one short clause so they can tell you again if they want it logged.`);
+    }
     if (savedFacts.length) {
         data.push(`Just saved to their profile: ${savedFacts.map((s) => describeFact(s, hinglish)).join('; ')}. Mention it in a few words and that they can say "undo" to remove it.`);
     }
