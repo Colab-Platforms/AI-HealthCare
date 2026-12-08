@@ -26,14 +26,14 @@ export const seoConfig = {
 
   pages: {
     home: {
-      title: "AI-Powered Healthcare Platform | take.health",
+      title: "More Good Years, Not Just More Years | TAKE.Health",
       description:
-        "Medical report analysis, vitamin deficiency detection, and personalized health recommendations powered by AI.",
+        "Personal health intelligence. Precision for your biology. Clarity for your choices. Compounding for your years.",
       keywords:
         "AI healthcare, health platform, medical analysis, health tracking, wellness",
       path: "/",
       canonical: `${baseURL}/`,
-      image: `${baseURL}/og-home.jpg`,
+      image: `${baseURL}/og-home.jpg?v=2`,
     },
 
     login: {
@@ -421,6 +421,7 @@ export const seoConfig = {
 for (const page of [
   "home",
   "howItWorks",
+  "releaseNotes",
   "about",
   "privacyPolicy",
   "termsAndConditions",
@@ -437,7 +438,7 @@ for (const page of [
     description: entry.description,
     path: entry.path,
     canonical: absoluteUrl(entry.canonicalPath || entry.path),
-    image: `${baseURL}/og-home.jpg`,
+    image: `${baseURL}/og-home.jpg?v=2`,
     noindex: entry.index === false,
   };
 }
@@ -459,7 +460,7 @@ for (const pageName of [
     description: entry.description,
     path: entry.path,
     canonical: absoluteUrl(entry.canonicalPath || entry.path),
-    image: `${baseURL}/og-home.jpg`,
+    image: `${baseURL}/og-home.jpg?v=2`,
     noindex: entry.index === false,
   };
 }
