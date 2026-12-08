@@ -99,21 +99,35 @@ test('new app (coachEvents: true): typed profile events too', async () => {
     });
 });
 
-test('V2 failing before any text returns false (old chat answers), without finishing the stream', async () => {
+test('8 Dec: both answer models failing -> one fixed line, stream finished, never the old chat', async () => {
     await withEnv(ON, async () => {
         const h = harness({ query: 'how did I sleep' });
-        const silenced = console.error;
-        console.error = () => {};
+        const silenced = [console.error, console.warn];
+        console.error = () => {}; console.warn = () => {};
         try {
-            assert.equal(await handleCoachV2({ req: h.req, ...h.io, deps: fakeDeps({ answerError: new Error('overloaded') }) }), false);
-        } finally { console.error = silenced; }
-        assert.equal(h.out.finished, 0);
+            assert.equal(await handleCoachV2({ req: h.req, ...h.io, deps: fakeDeps({ answerError: new Error('overloaded') }) }), true);
+        } finally { [console.error, console.warn] = silenced; }
+        assert.match(h.out.tokens.join(''), /trouble answering right now/);
+        assert.equal(h.out.finished, 1);
     });
 });
 
 test('history: roles normalised, empty dropped, last turns only', () => {
     const h = cleanHistory([{ role: 'bot', content: 'x' }, { role: 'user', content: ' ' }, { role: 'user', content: 'hi' }, null]);
     assert.deepEqual(h, [{ role: 'assistant', content: 'x' }, { role: 'user', content: 'hi' }]);
-    assert.equal(cleanHistory(Array.from({ length: 40 }, (_, i) => ({ role: 'user', content: `m${i}` }))).length, 12);
+    assert.equal(cleanHistory(Array.from({ length: 60 }, (_, i) => ({ role: 'user', content: `m${i}` }))).length, 40); // 20 turns (8 Dec)
     assert.deepEqual(cleanHistory('nope'), []);
+});
+
+test('8 Dec: loadHistory uses the longer of the app and the saved chat, never doubles the current message, and never waits long', async () => {
+    const { loadHistory } = require('../modules/ai-coach/chatHandler');
+    const saved = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `s${i}` }));
+    const withCurrent = [...saved, { role: 'user', content: 'aaj kya khaun?' }];
+    const h = await loadHistory('u', [{ role: 'user', content: 'a' }], 'aaj kya khaun?', { loadSaved: async () => ({ messages: withCurrent }) });
+    assert.equal(h.length, 30); // saved was longer; the current message dropped
+    assert.equal(h[0].content, 's0');
+    const app = await loadHistory('u', saved.slice(0, 4), 'x', { loadSaved: async () => { throw new Error('redis down'); } });
+    assert.equal(app.length, 4); // read failed: app history
+    const slow = await loadHistory('u', saved.slice(0, 2), 'x', { loadSaved: () => new Promise((r) => setTimeout(() => r({ messages: saved }), 2000)), budgetMs: 50 });
+    assert.equal(slow.length, 2); // too slow: did not wait
 });

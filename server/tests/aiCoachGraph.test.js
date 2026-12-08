@@ -270,7 +270,8 @@ test('blocking gap (supplements, medicines unknown): asks first, specialists ski
     assert.match(t.calls.answerParams.at(-1).messages.at(-1).content, /Do NOT give the recommendation yet/);
 });
 
-test('answer model failing before any token rejects (route falls back to the old chat)', async () => {
+test('8 Dec: answer model (and its backup) failing before any token -> a fixed line, the turn still completes', async () => {
     const t = setup({ answerError: new Error('overloaded') });
-    await assert.rejects(t.send('how did I sleep?', classification({ specialists: ['sleep'] })), /overloaded/);
+    const r = await t.send('how did I sleep?', classification({ specialists: ['sleep'] }));
+    assert.ok(r, 'resolved instead of rejecting');
 });

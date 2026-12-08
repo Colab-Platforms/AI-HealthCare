@@ -12,7 +12,8 @@
     "migrate:heart-rate": "node scripts/migrateHeartRateSamples.js",
     "food:build-seed": "node scripts/foodDb/buildFoodSeed.js",
     "food:import": "node scripts/foodDb/importFoodSeed.js",
-    "test:alcohol": "node tests/alcoholLog.test.js"
+    "test:alcohol": "node tests/alcoholLog.test.js",
+    "eval:coach": "node evals/coach/runEval.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.100.1",

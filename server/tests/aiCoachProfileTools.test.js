@@ -139,3 +139,15 @@ test('undoSaved: reverts the batch, newest first; mirror restored; the weigh-in 
     assert.equal(user().profile.weight, 70);
     assert.deepEqual(removedLogs, ['m1']);
 });
+
+test('8 Dec: food likes / dislikes from chat go to HealthProfile diet (deduped) and can be undone', async () => {
+    const { tools, hp } = setup();
+    const saved = await tools.saveFacts(USER, [fact('diet.dislikes', 'Spicy food')]);
+    assert.deepEqual(hp().diet.dislikes, ['spicy food']);
+    assert.ok(saved[0].historyId);
+    await tools.saveFacts(USER, [fact('diet.dislikes', 'spicy food'), fact('diet.likes', 'Paneer')]);
+    assert.deepEqual(hp().diet.dislikes, ['spicy food']); // no duplicate
+    assert.deepEqual(hp().diet.likes, ['paneer']);
+    await tools.undoSaved(USER, saved);
+    assert.deepEqual(hp().diet.dislikes || [], []);
+});

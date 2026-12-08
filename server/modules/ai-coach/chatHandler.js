@@ -50,6 +50,7 @@ function defaultDeps() {
         activityLogTools: createActivityLogTools(),
         healthLogTools: require('./tools/healthLogTools').createHealthLogTools(),
         doctorTools: require('./tools/doctorTools').createDoctorTools(),
+        scheduleMemoryUpdate: (userId) => require('./memoryService').scheduleMemoryUpdate(userId),
         client: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
         getProfileContext,
         getTargets,
@@ -69,6 +70,28 @@ function cleanHistory(conversationHistory) {
         .filter((m) => m && typeof m.content === 'string' && m.content.trim())
         .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
         .slice(-HISTORY_TURNS * 2);
+}
+
+// The chat so far (8 Dec, memory pass A). The app sends its history, but it
+// can be short or empty (app restarted); the saved copy (ChatHistory, Redis
+// first) is read too and the longer one is used, so "what I said 15 messages
+// ago" is in the request word for word. The current message is never doubled.
+// A slow or failed read never blocks the answer (300 ms budget).
+async function loadHistory(userId, appHistory, currentMessage, {
+    loadSaved = (id) => require('../../services/chatHistoryService').getHistory(id),
+    budgetMs = 300,
+} = {}) {
+    const fromApp = cleanHistory(appHistory);
+    let saved = [];
+    try {
+        const h = await Promise.race([loadSaved(userId), new Promise((r) => setTimeout(() => r(null), budgetMs))]);
+        saved = cleanHistory(h?.messages);
+    } catch { /* app history only */ }
+    const best = saved.length > fromApp.length ? saved : fromApp;
+    const out = [...best];
+    const last = out[out.length - 1];
+    if (last && last.role === 'user' && last.content.trim() === String(currentMessage || '').trim()) out.pop();
+    return out;
 }
 
 function logUsage(userId, entries, durationMs) {
@@ -114,7 +137,7 @@ async function handleCoachV2({ req, sendToken, sendEvent, finishStream, deps }) 
                 userName: user.name,
                 message: String(req.body.query),
                 confirm: parseConfirm(req.body).confirm,
-                history: cleanHistory(req.body.conversationHistory),
+                history: await loadHistory(user._id, req.body.conversationHistory, req.body.query, deps?.historyOptions),
                 now: new Date(),
                 startedAt: started,
             },
@@ -134,11 +157,18 @@ async function handleCoachV2({ req, sendToken, sendEvent, finishStream, deps }) 
     } catch (err) {
         if (abort.signal.aborted) return true; // client left; nothing to send
         console.error(`[AICoach] V2 failed for user ${user._id}: ${err.message}`);
-        if (!sentText) return false; // old chat answers instead
+        // 8 Dec: no fall back to the old chat (other model, other rules, no
+        // "save this?" card); one fixed line in the user's language instead.
+        if (!sentText) {
+            const hi = /\b(hai|kya|kaise|mera|mujhe|aaj|nahi|haan|karu|khaun|kitna)\b/i.test(String(req.body?.query || ''));
+            sendToken(hi ? 'Abhi mujhe jawab dene mein thodi dikkat aa rahi hai. Ek minute mein dobara poochho.' : "I'm having trouble answering right now. Please ask again in a minute.");
+            finishStream();
+            return true;
+        }
         sendToken('\n\nSorry, I lost my train of thought there. Please ask again.');
         finishStream();
         return true;
     }
 }
 
-module.exports = { handleCoachV2, cleanHistory, parseConfirm, TYPED_EVENTS };
+module.exports = { handleCoachV2, cleanHistory, loadHistory, parseConfirm, TYPED_EVENTS };

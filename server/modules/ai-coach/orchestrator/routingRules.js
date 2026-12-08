@@ -92,6 +92,14 @@ const RULES = [
         topics: ['sleep', 'nutrition'],
     },
     {
+        // Home BP / sugar / HbA1c readings (8 Dec): prefetched while the
+        // classifier runs, so "mera BP kaisa hai?" can take the fast path.
+        name: 'home readings',
+        re: /\b(bp|blood pressure|sugar|glucose|hba1c|a1c)\b/i,
+        specialists: ['vitals'],
+        topics: ['medical_lab'],
+    },
+    {
         name: 'progress overview',
         re: /\b(how am i doing|my progress|overall|this week|last week|this month|last month|summary|report card|kaisa chal raha|progress kaisi)\b/i,
         specialists: ['sleep', 'recovery', 'fitness', 'nutrition', 'progress'],
@@ -113,9 +121,18 @@ function applyRoutingRules(message) {
     const specialists = new Set();
     const topics = new Set();
     const matched = [];
+    // "Mera BP kaisa chal raha hai?" names one number: the generic "kaisa chal
+    // raha" overview (5 specialists, a bigger prompt, a slower answer) does not
+    // apply; that number's specialists do (8 Dec, speed pass).
+    const { metricsFromMessage, specialistsForMetrics } = require('./replyMode');
+    const metrics = metricsFromMessage(text).filter((m) => m !== 'goals'); // 'my progress' IS the overview
     for (const rule of RULES) {
         if (!rule.re.test(text)) continue;
         matched.push(rule.name);
+        if (rule.name === 'progress overview' && metrics.length) {
+            specialistsForMetrics(metrics).forEach((s) => specialists.add(s));
+            continue;
+        }
         rule.specialists.forEach((s) => specialists.add(s));
         rule.topics.forEach((t) => topics.add(t));
     }

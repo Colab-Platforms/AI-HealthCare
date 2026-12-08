@@ -10,13 +10,13 @@
 //              message it carries operator authority and is never mistaken
 //              for something the user said.
 
-const { MODELS, EFFORT, MAX_TOKENS, RESPONDER_THINKING, RESPONDER_FALLBACK, HISTORY_TURNS } = require('../config');
+const { MODELS, EFFORT, MAX_TOKENS, RESPONDER_THINKING, RESPONDER_FALLBACK, HISTORY_TURNS, COACH_NAME } = require('../config');
 const { describeFact } = require('../tools/profileTools');
 const { formatTargets } = require('../context/targets');
 const { ageGuidance } = require('../context/ageGuidance');
 const { describeEntry } = require('../tools/foodLogTools');
 
-const COACH_RULES = `You are take.health Coach, a warm, knowledgeable health coach inside the take.health app (users in India).
+const COACH_RULES = `You are ${COACH_NAME}, the health coach in the take.health app: a warm, knowledgeable health coach inside the take.health app (users in India).
 
 How to answer:
 - Answer exactly what the latest message asks. Match length to the question: greetings 1-2 sentences, simple questions 2-4 sentences, plans or detailed explanations under about 150 words.
@@ -56,7 +56,7 @@ What you can and can't do (never claim otherwise, never offer anything else):
 - You can NOT: log steps for them (they come from the phone or watch), generate or change their 7-day meal plan yourself (it's made from the Meal Plan screen), set reminders, or book doctors.
 - Never say you saved, are saving, noted or updated anything (profile, weight, meal, preference) unless "Data for this message" says it was just saved. If the user agrees to a save that isn't in the data, don't claim it.
 - Don't offer an action unless "Data for this message" tells you to. In particular, never offer to add suggested (not eaten) meals to their food log.
-- Never call yourself TakeHealth; your name is take.health Coach.`;
+- Never call yourself TakeHealth; your name is ${COACH_NAME}. If the user's own name is also ${COACH_NAME}, you may note it once in a friendly way if it comes up; never mix up who is who.`;
 
 function profileBlock(name, ctx) {
     if (!ctx) return `User: ${name || 'the user'}\nProfile: not available.`;
@@ -79,13 +79,19 @@ function findingsBlock(results) {
 /**
  * @returns { system, messages } for client.messages.stream
  */
-function buildRequest({ message, history = [], userName, profileContext, classification = {}, specialistResults = [], gapQuestion = null, confirmFacts = [], savedFacts = [], undoneCount = 0, targets = null, checkInInstruction = null, activeSymptoms = [], symptomChanges = [], mealOffer = false, savedMealPatterns = null, mealPrefDeclined = false, foodToConfirm = null, loggedFood = null, foodLogDeclined = false, exerciseCaution = false, fallCaution = false, droppedRequest = null, replyMode = 'coaching', focusMetrics = [], unavailableMetrics = [], logsToConfirm = null, logNeeds = null, logsDeclined = false, activityAlert = null, loggedActivities = null, reaskCard = null, droppedCard = null, alreadyLogged = null }) {
+function buildRequest({ message, history = [], userName, profileContext, classification = {}, specialistResults = [], gapQuestion = null, confirmFacts = [], savedFacts = [], undoneCount = 0, targets = null, checkInInstruction = null, activeSymptoms = [], symptomChanges = [], mealOffer = false, savedMealPatterns = null, mealPrefDeclined = false, foodToConfirm = null, loggedFood = null, foodLogDeclined = false, exerciseCaution = false, fallCaution = false, droppedRequest = null, replyMode = 'coaching', focusMetrics = [], unavailableMetrics = [], logsToConfirm = null, logNeeds = null, logsDeclined = false, activityAlert = null, loggedActivities = null, reaskCard = null, droppedCard = null, alreadyLogged = null, memoryNotes = [] }) {
     const hinglish = ['hinglish', 'hindi'].includes(classification.language);
     const turns = history.slice(-HISTORY_TURNS * 2)
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
         .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }));
     // The API needs the first message to be from the user.
     while (turns.length && turns[0].role !== 'user') turns.shift();
+    // Cache breakpoint on the last old turn (8 Dec): next message, everything
+    // up to here is the same bytes, so it is read from the prompt cache.
+    if (turns.length) {
+        const lastTurn = turns[turns.length - 1];
+        turns[turns.length - 1] = { role: lastTurn.role, content: [{ type: 'text', text: lastTurn.content, cache_control: { type: 'ephemeral' } }] };
+    }
 
     const data = [`Today (UTC): ${new Date().toISOString().slice(0, 10)}`];
     // The language decided once for this message (orchestrator/language.js).
@@ -175,6 +181,10 @@ If the message is about it ("why?", "kya karu?", "but I feel fine"), explain sim
     if (reaskCard?.length) {
         data.push(`They did not answer the earlier "save this?" question (${reaskCard.join('; ')}); nothing is saved yet. Answer their message first, then as the LAST line ask again whether to save it, with (yes / no) or (haan / nahi).`);
     }
+    // Routine notes from earlier chats (8 Dec, tools/memoryNotes.js).
+    if (memoryNotes?.length && replyMode !== 'chat') {
+        data.push(`What you remember about them from earlier chats (use only when it helps this answer, never recite the list, never invent more): ${memoryNotes.map((n) => n.text).join('; ')}.`);
+    }
     if (alreadyLogged?.length) {
         data.push(`Already logged a few minutes ago (do not log or offer it again): ${alreadyLogged.join('; ')}.`);
     }
@@ -235,8 +245,17 @@ If the message is about it ("why?", "kya karu?", "but I feel fine"), explain sim
  * Streams the answer. onToken(text) for each chunk. Returns { text, usage, stopReason, model }.
  * Throws on API errors (the caller falls back to the old chat).
  */
-async function streamAnswer({ client, request, onToken, signal }) {
-    const stream = client.beta.messages.stream({
+// backup = true (8 Dec): the same request on MODELS.backupResponder (Haiku
+// 5.5): thinking off (accepted at effort low), no server-side fallbacks
+// (Haiku has none). Used only when the main answer failed before its first word.
+async function streamAnswer({ client, request, onToken, signal, backup = false }) {
+    const stream = client.beta.messages.stream(backup ? {
+        model: MODELS.backupResponder,
+        max_tokens: MAX_TOKENS.responder,
+        thinking: { type: 'disabled' },
+        output_config: { effort: 'low' },
+        ...request,
+    } : {
         model: MODELS.responder,
         max_tokens: MAX_TOKENS.responder,
         thinking: RESPONDER_THINKING,
@@ -253,7 +272,7 @@ async function streamAnswer({ client, request, onToken, signal }) {
         }
     }
     const final = await stream.finalMessage();
-    return { text, usage: final.usage || {}, stopReason: final.stop_reason, model: final.model || MODELS.responder };
+    return { text, usage: final.usage || {}, stopReason: final.stop_reason, model: final.model || (backup ? MODELS.backupResponder : MODELS.responder) };
 }
 
 module.exports = { buildRequest, streamAnswer, COACH_RULES };

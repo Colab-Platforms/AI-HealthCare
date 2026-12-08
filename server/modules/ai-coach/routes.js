@@ -48,4 +48,18 @@ router.post('/opener', protect, requireHealthConsent, requireFeature('aiHealthCo
     }
 });
 
+// POST /api/coach/internal/memory-update  (QStash only, 8 Dec): refresh the
+// coach's routine notes for one user. Body: { userId }. 500 = QStash retries.
+router.post('/internal/memory-update', require('../../middleware/qstashAuth').verifyQStash, async (req, res) => {
+    const { userId } = req.body || {};
+    if (!require('mongoose').isValidObjectId(userId)) return res.status(400).json({ success: false, message: 'userId is required' });
+    try {
+        const out = await require('./memoryService').runMemoryUpdate(userId);
+        res.json({ success: true, ...out });
+    } catch (err) {
+        console.error(`[AICoach] memory update failed for ${userId}: ${err.message}`);
+        res.status(500).json({ success: false });
+    }
+});
+
 module.exports = router;

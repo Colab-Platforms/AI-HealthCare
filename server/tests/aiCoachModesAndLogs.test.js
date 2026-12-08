@@ -45,7 +45,7 @@ test('scopeData: chat sends nothing; specific sends only the asked specialist (+
     assert.deepEqual(weight.specialistResults, []); // weight comes from the profile
     assert.equal(weight.targets, null);
     const bp = scopeData({ classification: { replyMode: 'specific', askedMetrics: ['bp'] }, specialistResults: [], targets });
-    assert.deepEqual(bp.unavailableMetrics, ['bp']);
+    assert.deepEqual(bp.unavailableMetrics, []); // 8 Dec: BP comes from the vitals specialist
     assert.equal(scopeData({ classification: {}, specialistResults: results, targets }).specialistResults.length, 3);
     assert.deepEqual(specialistsForMetrics(['steps', 'smoking', 'weight']), ['fitness', 'habits']);
 });

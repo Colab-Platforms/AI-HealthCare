@@ -5,11 +5,11 @@
 // In the graph, askedLog is { [field]: Date }; in Mongo it is
 // [{ field, askedAt }] (field names contain dots, which Map keys can't).
 
-const KEYS = ['pendingQuestion', 'pendingConfirm', 'pendingRequest', 'pendingFoodLog', 'pendingMealPref', 'lastSaved', 'lastLanguage', 'lastChatAt', 'lastOpenerAt', 'pendingOffer', 'pendingLog', 'lastLogged', 'pendingDoctor'];
+const KEYS = ['pendingQuestion', 'pendingConfirm', 'pendingRequest', 'pendingFoodLog', 'pendingMealPref', 'lastSaved', 'lastLanguage', 'lastChatAt', 'lastOpenerAt', 'pendingOffer', 'pendingLog', 'lastLogged', 'pendingDoctor', 'memoryCounter'];
 
 function toDoc(state = {}) {
     const doc = {};
-    for (const key of KEYS) doc[key] = state[key] || null;
+    for (const key of KEYS) doc[key] = state[key] || null; // memoryCounter 0 -> unset -> read back as 0
     doc.askedLog = Object.entries(state.askedLog || {})
         .filter(([field, at]) => field && at)
         .map(([field, at]) => ({ field, askedAt: new Date(at) }));
@@ -32,6 +32,9 @@ function fromDoc(doc) {
         lastSaved: doc.lastSaved?.items?.length ? doc.lastSaved : null,
         lastLogged: doc.lastLogged?.items?.length ? doc.lastLogged : null,
         pendingDoctor: doc.pendingDoctor?.key ? doc.pendingDoctor : null,
+        memoryCounter: Number.isFinite(doc.memoryCounter) ? doc.memoryCounter : 0,
+        // Read-only here (not in KEYS): written by setMemoryNotes only.
+        memoryNotes: Array.isArray(doc.memoryNotes) ? doc.memoryNotes : [],
         lastLanguage: doc.lastLanguage || null,
         lastChatAt: doc.lastChatAt || null,
         lastOpenerAt: doc.lastOpenerAt || null,
@@ -46,6 +49,11 @@ function fromDoc(doc) {
 const CARD_FIELDS = ['pendingConfirm', 'pendingFoodLog', 'pendingLog', 'pendingDoctor'];
 
 const mongoRepo = {
+    // The memory job / "bhool jao" (8 Dec): one atomic write of the notes.
+    async setMemoryNotes(userId, notes) {
+        const CoachState = require('../models/CoachState');
+        await CoachState.updateOne({ user: userId }, { $set: { memoryNotes: notes, memoryCounter: 0 } }, { upsert: true, runValidators: true });
+    },
     // Claim a card's answer once (8 Dec): true for the first caller only.
     async claimConfirm(userId, confirmId) {
         if (!confirmId) return false;
@@ -83,6 +91,12 @@ function createMemoryCoachStateRepo(initial = {}) {
     return {
         store,
         async load(userId) { return fromDoc(store.get(String(userId))); },
+        async setMemoryNotes(userId, notes) {
+            const doc = store.get(String(userId)) || {};
+            doc.memoryNotes = JSON.parse(JSON.stringify(notes));
+            doc.memoryCounter = 0;
+            store.set(String(userId), doc);
+        },
         async claimConfirm(userId, confirmId) {
             const doc = store.get(String(userId));
             if (!confirmId || !doc || doc.lastConfirmId === confirmId) return false;
@@ -105,6 +119,7 @@ function createMemoryCoachStateRepo(initial = {}) {
             // Like the Mongo save: lastConfirmId is not the graph's to write.
             const prev = store.get(String(userId));
             if (prev?.lastConfirmId) stored.lastConfirmId = prev.lastConfirmId;
+            if (prev?.memoryNotes) stored.memoryNotes = prev.memoryNotes; // not the graph's to write
             store.set(String(userId), JSON.parse(JSON.stringify(stored)));
         },
     };

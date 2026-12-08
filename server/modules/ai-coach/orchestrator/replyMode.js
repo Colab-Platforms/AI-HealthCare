@@ -16,14 +16,18 @@ const METRIC_SPECIALISTS = {
     sleep: 'sleep',
     recovery: 'recovery', heart: 'recovery',
     calories: 'nutrition', protein: 'nutrition', food: 'nutrition', water: 'nutrition',
-    reports: 'medical_lab', sugar: 'medical_lab',
+    reports: 'medical_lab',
+    // Home readings (8 Dec): bp from the vitals specialist; sugar from both
+    // (lab reports + readings logged at home).
+    bp: 'vitals', sugar: ['medical_lab', 'vitals'],
     goals: 'progress',
     smoking: 'habits', alcohol: 'habits',
 };
 // Answered from the profile block / app targets, no specialist needed.
 const PROFILE_METRICS = new Set(['weight']);
-// No data source in the coach yet: say so instead of guessing.
-const UNAVAILABLE_METRICS = new Set(['bp']);
+// No data source in the coach yet: say so instead of guessing. (bp has one
+// since 8 Dec: the vitals specialist.)
+const UNAVAILABLE_METRICS = new Set([]);
 
 const METRIC_WORDS = [
     ['steps', /\b(steps?|kadam|chala|chali|walked)\b/i],
@@ -73,7 +77,7 @@ function provisionalReplyMode(message) {
 // The specialists a "specific" question needs, added to what the classifier
 // picked, so an asked-for number is always fetched instead of guessed.
 function specialistsForMetrics(metrics = []) {
-    return [...new Set(metrics.map((m) => METRIC_SPECIALISTS[m]).filter(Boolean))];
+    return [...new Set(metrics.flatMap((m) => [].concat(METRIC_SPECIALISTS[m] || [])))];
 }
 
 /**

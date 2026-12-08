@@ -22,6 +22,7 @@ const { classify, keywordFallback } = require('./intentClassifier');
 const { pickGapQuestion } = require('./gapEngine');
 const { pickCheckIn, isRelated, inQuestionCooldown, LAST_ASK_KEY } = require('./checkIns');
 const { runSpecialists } = require('../specialists');
+const { withRetry } = require('../retry');
 const { buildRequest, streamAnswer } = require('../response/responseGenerator');
 
 // The activity guard's last alert (e.g. "painkiller + this workout"), if it
@@ -37,13 +38,21 @@ const { answerOf, optionOf, newConfirmId, pendingCard, cardLabels, replyAsks, fa
 // A log saved this long ago is not offered again when the classifier re-reads
 // it from the chat history (real staging 8 Dec: "BP 138/88" asked twice).
 const RECENT_LOG_MS = 30 * 60 * 1000;
+// Memory notes (8 Dec): "what do you remember about me?" and "forget that".
+// Forget is only an order (bhool jao / forget it) in a short message, never
+// a past tense ("dawai lena bhool gaya" is not an order).
+const MEMORY_SHOW_RE = /\b(tumhe|tumko|aapko|you)\b[^?.]{0,30}\b(yaad|remember)\b|\b(mere baare|about me)\b[^?.]{0,25}\b(yaad|remember|pata|jaante|know)\b|\b(yaad|remember|pata|know)\b[^?.]{0,25}\b(mere baare|about me)\b/i;
+const MEMORY_FORGET_RE = /\b(bhool|bhul) ja(o|na|iye)\b|\bforget (that|it|this|everything|all|about)\b/i;
+const PAST_TENSE_RE = /\b(gaya|gayi|gaye|forgot|forgotten)\b/i;
+const isMemoryForget = (m) => MEMORY_FORGET_RE.test(m) && !PAST_TENSE_RE.test(m) && wordCount(m) <= 10;
+const isMemoryShow = (m) => MEMORY_SHOW_RE.test(m) && wordCount(m) <= 12;
 // Logs saved from chat can be undone for this long (8 Dec).
 const LOG_UNDO_WINDOW_MS = 10 * 60 * 1000;
 const { parseSymptomReply } = require('../tools/symptomTools');
 const { applyRoutingRules, mergeRouting } = require('./routingRules');
 const { parseLookbackDays, mergeLookback, LONG_RANGE_DAYS } = require('../context/lookback');
 const { buildGreeting, dayPlanRequest, offerDeclinedReply, isFirstChatToday, toneFor, istDay } = require('./greeting');
-const { provisionalReplyMode, specialistsForMetrics, scopeData } = require('./replyMode');
+const { provisionalReplyMode, specialistsForMetrics, scopeData, metricsFromMessage } = require('./replyMode');
 
 const PENDING_QUESTION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -68,6 +77,7 @@ const State = Annotation.Root({
     reaskCard: last(),        // labels of a card asked again (the user answered something else)
     droppedCard: last(),      // labels of a card dropped unanswered (asked twice)
     undoneLogs: last(),       // [{ kind, label, ok }] logs removed by "undo"
+    memoryNotesAfter: last(), // the notes left after "bhool jao"
     alreadyLogged: last(),    // labels the classifier re-read that were saved in the last 30 min
 
     savedFacts: last(),
@@ -202,7 +212,7 @@ async function prepare(state, config) {
 
     // Coach memory + open symptom episodes (the classifier needs both).
     const [coachState, activeSymptoms] = await Promise.all([
-        d.coachStateRepo.load(state.userId),
+        withRetry(() => d.coachStateRepo.load(state.userId), { label: 'load coach state', logger: d.logger }),
         d.symptomTools ? d.symptomTools.listActive(state.userId).catch(() => []) : Promise.resolve([]),
     ]);
 
@@ -226,6 +236,10 @@ async function prepare(state, config) {
         } else action = 'confirm_stale';
     } else if (canUndo && isUndo(state.message)) {
         action = 'undo';
+    } else if (isMemoryForget(state.message)) {
+        action = 'memory_forget';
+    } else if (isMemoryShow(state.message)) {
+        action = 'memory_show';
     } else if (card) {
         const a = answerOf(state.message);
         if (a === 'yes' || a === 'no') answer = a;
@@ -320,7 +334,11 @@ async function prepare(state, config) {
     // its results are applied after the answer (node `reconcile`). Not used when
     // the classifier must decide first: no topic matched (could be off-topic),
     // a meal to log, the answer to a pending question, or a paused request.
-    const fast = !skipModel && ruled.specialists.length > 0 && !loggingSomething && !pendingQuestion && !paused
+    // Also when the message asks for one of the user's numbers ("mera weight
+    // kitna hai?"): weight is answered from the profile, so no rule matched and
+    // it waited ~2.4 s for the classifier (staging bench, 8 Dec).
+    const fast = !skipModel && (ruled.specialists.length > 0 || metricsFromMessage(state.message).length > 0)
+        && !loggingSomething && !pendingQuestion && !paused
         && !FACT_HINT_RE.test(state.message) && !SYMPTOM_HINT_RE.test(state.message);
 
     const classifyCall = skipModel
@@ -511,6 +529,16 @@ async function actionsNode(state, config) {
     const next = { ...cs, pendingConfirm: null };
 
     let undoneLogs = null;
+    // Memory notes (8 Dec): "sab bhool jao" clears them, "X bhool jao" drops the
+    // notes that mention X. Written straight to the DB (not through the graph's save).
+    let memoryNotesAfter = null;
+    if (state.action === 'memory_forget') {
+        const { forgetNotes } = require('../tools/memoryNotes');
+        const all = /\b(sab|sabkuch|everything|all)\b/i.test(state.message);
+        const words = state.message.replace(MEMORY_FORGET_RE, ' ').replace(/\b(ye|yeh|wo|woh|that|it|this|about|please|plz|bhai|ki|ke|ko|baat|mere|my|wali|wala)\b/gi, ' ');
+        memoryNotesAfter = all ? [] : forgetNotes(cs.memoryNotes || [], words);
+        if (d.coachStateRepo.setMemoryNotes) await d.coachStateRepo.setMemoryNotes(state.userId, memoryNotesAfter).catch((e) => d.logger.error(`[AICoach] notes not cleared: ${e.message}`));
+    }
     // "Has a doctor told you ...?" (8 Dec): answered through the same code as the
     // report / readings screens; only "yes" adds the condition.
     let doctorResult = null;
@@ -736,7 +764,7 @@ async function actionsNode(state, config) {
     return {
         savedFacts, confirmFacts: confirm, undoneCount, nextCoachState: next, profileContext, symptomChanges, activeSymptoms,
         savedMealPatterns, loggedFood, foodToConfirm, targets, usage: usageNow, specify,
-        loggedActivities, logsToConfirm: next.pendingLog?.entries?.length && logsToConfirm ? next.pendingLog.entries : logsToConfirm, logsDeclined, logNeeds, reaskCard, droppedCard, undoneLogs, alreadyLogged, doctorResult,
+        loggedActivities, logsToConfirm: next.pendingLog?.entries?.length && logsToConfirm ? next.pendingLog.entries : logsToConfirm, logsDeclined, logNeeds, reaskCard, droppedCard, undoneLogs, alreadyLogged, doctorResult, memoryNotesAfter,
     };
 }
 
@@ -801,7 +829,7 @@ async function gapNode(state, config) {
 // fixed line (no answer-model call: staging 24 Nov this took ~2.7 s for one
 // sentence). Same for "undo".
 function routeAfterActions(state) {
-    return ['food_log_yes', 'undo', 'log_yes', 'log_no', 'confirm_stale', 'doctor_yes', 'doctor_no', 'doctor_pick'].includes(state.action) ? N.logged : N.gap;
+    return ['food_log_yes', 'undo', 'log_yes', 'log_no', 'confirm_stale', 'doctor_yes', 'doctor_no', 'doctor_pick', 'memory_show', 'memory_forget'].includes(state.action) ? N.logged : N.gap;
 }
 
 // "undo": say what was removed in one fixed line (staging 24 Nov: a Sonnet
@@ -941,7 +969,18 @@ async function actionReplyNode(state, config) {
     // Language resolved once in prepare (short "yes" / "undo" keep the chat's language).
     const hinglish = ['hinglish', 'hindi'].includes(state.classification.language);
     let reply;
-    if (state.action === 'doctor_pick') {
+    if (state.action === 'memory_show') {
+        const notes = state.coachState?.memoryNotes || [];
+        reply = notes.length
+            ? `${hinglish ? 'Mujhe ye yaad hai' : 'Here is what I remember'}:\n${notes.map((n) => `• ${n.text}`).join('\n')}\n\n${hinglish ? 'Kuch hatana ho to bolo "X bhool jao", sab hatane ke liye "sab bhool jao". Health ki baatein (bimari, dawai, allergy, khane ki pasand) Profile screen pe hain.' : 'Say "forget X" to remove one, or "forget everything". Health details (conditions, medicines, allergies, food likes) are on the Profile screen.'}`
+            : (hinglish ? 'Abhi tumhari routine ke baare mein kuch note nahi kiya hai. Health ki baatein Profile screen pe hain.' : "I haven't noted anything about your routine yet. Health details are on the Profile screen.");
+    } else if (state.action === 'memory_forget') {
+        const before = (state.coachState?.memoryNotes || []).length;
+        const after = (state.memoryNotesAfter || []).length;
+        reply = before === after
+            ? (hinglish ? 'Is baare mein koi note nahi mila. "Mujhe kya yaad hai?" puch ke list dekh sakte ho.' : 'I found no note about that. Ask "what do you remember?" to see the list.')
+            : (hinglish ? `Theek hai, bhool gaya (${before - after} note hata diye).` : `Done, forgotten (${before - after} note${before - after === 1 ? '' : 's'} removed).`);
+    } else if (state.action === 'doctor_pick') {
         const opts = state.coachState?.pendingDoctor?.options || [];
         reply = hinglish ? `Kaunsa bataya tha: ${opts.join(' ya ')}?` : `Which one did they say: ${opts.join(' or ')}?`;
     } else if (state.action === 'doctor_yes') {
@@ -1040,6 +1079,7 @@ async function respondNode(state, config) {
         reaskCard: state.reaskCard || null,
         droppedCard: state.droppedCard || null,
         alreadyLogged: state.alreadyLogged || null,
+        memoryNotes: state.coachState?.memoryNotes || [],
         exerciseCaution: Boolean(state.safety?.caution) && state.safety.caution.kind !== 'fall',
         fallCaution: state.safety?.caution?.kind === 'fall',
         droppedRequest: state.droppedRequest || null,
@@ -1055,12 +1095,26 @@ async function respondNode(state, config) {
     // the fall reply showed two emergency lines).
     const caution = state.safety && state.safety.caution;
     const filter = caution ? createEmergencyLineFilter(send) : null;
-    const out = await streamAnswer({
-        client: d.client,
-        request,
-        signal: d.signal,
-        onToken: filter ? filter.push : send,
-    });
+    // The main answer fails before its first word -> the same request on the
+    // backup model (same rules, card, data). Both fail -> one fixed line, so
+    // the user never falls into the old chat with other rules (8 Dec).
+    let out;
+    try {
+        out = await streamAnswer({ client: d.client, request, signal: d.signal, onToken: filter ? filter.push : send });
+    } catch (err) {
+        if (firstTokenAt !== null || d.signal?.aborted) throw err; // words already out: the route apologises
+        d.logger.warn(`[AICoach] answer failed (${err.status || err.name || 'error'}), using the backup model: ${err.message}`);
+        try {
+            out = await streamAnswer({ client: d.client, request, signal: d.signal, onToken: filter ? filter.push : send, backup: true });
+        } catch (err2) {
+            if (firstTokenAt !== null || d.signal?.aborted) throw err2;
+            d.logger.error(`[AICoach] backup answer failed too: ${err2.message}`);
+            const hi = ['hinglish', 'hindi'].includes(state.classification.language);
+            const line = hi ? 'Abhi mujhe jawab dene mein thodi dikkat aa rahi hai. Ek minute mein dobara poochho.' : "I'm having trouble answering right now. Please ask again in a minute.";
+            send(line);
+            out = { text: line, usage: {}, stopReason: 'fallback_line', model: 'none' };
+        }
+    }
     if (filter) out.text = filter.end();
     // A "doctor" check-in is a card too (same id / claim / question rules).
     let doctorCard = null;
@@ -1196,7 +1250,20 @@ async function persistNode(state, config) {
     const d = deps(config);
     try {
         const toSave = { ...(state.nextCoachState || state.coachState || {}), lastChatAt: state.now || new Date() };
-        await d.coachStateRepo.save(state.userId, toSave);
+        // Memory notes refresh (8 Dec): every 4th real message (not yes / no /
+        // undo / memory commands, not emergencies), off the request path.
+        const counts = !state.action && state.route !== 'safety';
+        const count = (Number(state.coachState?.memoryCounter) || 0) + (counts ? 1 : 0);
+        const { NOTE_EVERY_USER_MESSAGES } = require('../tools/memoryNotes');
+        if (counts && count >= NOTE_EVERY_USER_MESSAGES && d.scheduleMemoryUpdate) {
+            toSave.memoryCounter = 0;
+            await Promise.resolve(d.scheduleMemoryUpdate(state.userId)).catch((e) => d.logger.warn(`[AICoach] memory job not scheduled: ${e.message}`));
+        } else {
+            toSave.memoryCounter = count;
+        }
+        // Retried (a $set, safe to repeat): a lost save loses the pending
+        // "save this?" card and the user's "haan" would then save nothing.
+        await withRetry(() => d.coachStateRepo.save(state.userId, toSave), { label: 'save coach state', logger: d.logger });
     } catch (err) {
         d.logger.error(`[AICoach] coach state not saved: ${err.message}`);
     }

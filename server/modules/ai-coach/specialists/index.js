@@ -6,6 +6,7 @@ const { nutritionSpecialist } = require('./nutrition');
 const { medicalLabSpecialist } = require('./medicalLab');
 const { progressSpecialist } = require('./progress');
 const { habitsSpecialist } = require('./habits');
+const { vitalsSpecialist } = require('./vitals');
 
 const REGISTRY = {
     recovery: recoverySpecialist,
@@ -15,6 +16,7 @@ const REGISTRY = {
     medical_lab: medicalLabSpecialist,
     progress: progressSpecialist,
     habits: habitsSpecialist,
+    vitals: vitalsSpecialist, // home BP / sugar / HbA1c readings (8 Dec)
 };
 
 const timeoutAfter = (ms) => new Promise((resolve) => {
@@ -32,8 +34,15 @@ async function runSpecialists(names, { userId, now = new Date(), deps = {}, look
     return Promise.all(unique.map(async (name) => {
         const started = Date.now();
         const timeoutMs = limit;
+        // A failed read (DB hiccup) is tried once more inside the same time
+        // limit (8 Dec); a timeout is not (the user would wait longer).
+        const call = () => REGISTRY[name]({ userId, now, deps: { cache: deps.cache, ...(deps[name] || {}) }, lookbackDays });
+        const once = () => call().catch(async (err) => {
+            logger.warn(`[AICoach] specialist ${name} failed, retrying once: ${err.message}`);
+            return call();
+        });
         try {
-            const out = await Promise.race([REGISTRY[name]({ userId, now, deps: { cache: deps.cache, ...(deps[name] || {}) }, lookbackDays }), timeoutAfter(timeoutMs)]);
+            const out = await Promise.race([once(), timeoutAfter(timeoutMs)]);
             if (out?.timedOut) {
                 logger.warn(`[AICoach] specialist ${name} timed out after ${timeoutMs}ms`);
                 return { specialist: name, status: 'timeout', findings: [], data_used: [], missing_data: [name], confidence: 'low', ms: Date.now() - started };

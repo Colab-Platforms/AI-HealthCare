@@ -128,6 +128,7 @@ function describeFact(f, hinglish = false) {
         'diet.preference': 'diet', 'basic.age': 'age', 'body.heightCm': 'height (cm)', 'body.weightKg': 'weight (kg)',
         'lifestyle.smoking': 'smoking', 'lifestyle.alcohol': 'alcohol', 'lifestyle.sleepHours': 'usual sleep (hours)', 'goals.sleepHoursPerNight': hinglish ? 'sleep goal (ghante)' : 'sleep goal (hours)',
         'lifestyle.stressLevel': 'stress level',
+        'diet.likes': hinglish ? 'pasand ka khana' : 'food you like', 'diet.dislikes': hinglish ? 'na pasand khana' : "food you don't like",
     }[f.target] || f.target;
     if (f.none) return hinglish ? `koi ${label} nahi` : `no ${label}`;
     return `${label}: ${f.value}`;
@@ -173,6 +174,18 @@ function createProfileTools({
             const res = f.none
                 ? await service.markNone(userId, f.target, opts)
                 : await service.addItem(userId, f.target, listItem(f.target, f.value), opts);
+            return { res, field: f.target };
+        }
+        // Lasting food likes / dislikes said in chat (8 Dec, memory pass): the
+        // same diet.likes / diet.dislikes the food preferences screen and the
+        // meal plan use, so "spicy pasand nahi" reaches every food suggestion.
+        if (f.target === 'diet.likes' || f.target === 'diet.dislikes') {
+            if (f.none) return null;
+            const key = f.target.split('.')[1];
+            const current = (await repo.findProfile(userId))?.diet?.[key] || [];
+            const value = String(f.value).trim().toLowerCase().slice(0, 60);
+            if (!value || current.map((x) => String(x).toLowerCase()).includes(value)) return null;
+            const res = await service.updateSection(userId, 'diet', { [key]: [...current, value] }, opts);
             return { res, field: f.target };
         }
         if (f.target === 'fitness.limitations') {

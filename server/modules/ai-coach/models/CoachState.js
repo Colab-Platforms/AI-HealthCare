@@ -87,6 +87,16 @@ const coachStateSchema = new mongoose.Schema({
         confirmId: { type: String, maxlength: 64 },
         needOption: Boolean, // "haan" with two options: asked which one
     },
+    // What the coach remembers about routine / habits across chats (8 Dec,
+    // tools/memoryNotes.js): [{ text, at }], at most 15. Written only by the
+    // memory job and "bhool jao" (coachStateRepo.setMemoryNotes), never by the
+    // chat graph's save, so a running chat can't overwrite fresh notes.
+    memoryNotes: {
+        type: [new mongoose.Schema({ text: { type: String, maxlength: 120, required: true }, at: Date }, { _id: false })],
+        default: undefined,
+    },
+    // User messages since the notes were last refreshed (the job runs every 4).
+    memoryCounter: { type: Number, min: 0 },
     // Logs saved from chat (8 Dec), so "undo" can delete them: [{ kind, id, label }].
     lastLogged: {
         items: { type: [mongoose.Schema.Types.Mixed], default: undefined },

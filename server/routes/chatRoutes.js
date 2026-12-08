@@ -22,6 +22,7 @@ const { getStepGoal } = require('../utils/stepGoal');
 const { buildAlcoholContextForAI, buildSmokeContextForAI } = require('../utils/alcoholLog');
 const UsageLog = require('../models/UsageLog');
 const { handleCoachV2, parseConfirm } = require('../modules/ai-coach/chatHandler');
+const { COACH_NAME } = require('../modules/ai-coach/config');
 const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 // Caps so a heavy user's history can't silently balloon the prompt.
@@ -96,7 +97,7 @@ router.post('/chat', protect, requireHealthConsent, aiLimiter, requireFeature('a
     // request, so this is marked as its own cache_control block below. That
     // turns it into an Anthropic prompt-cache hit across the whole app instead
     // of being billed as fresh input tokens on every single message.
-    const staticInstructions = `You are a knowledgeable and empathetic healthcare AI assistant named take.health Coach.
+    const staticInstructions = `You are a knowledgeable and empathetic healthcare AI assistant named ${COACH_NAME}, the take.health health coach.
 
 Your role is to:
 1. Provide accurate, evidence-based health and nutrition information.
@@ -122,7 +123,7 @@ IMPORTANT FORMATTING RULES - Follow these strictly:
 - Do not use excessive exclamation marks, random special characters, or technical jargon.
 - Write in a warm, conversational yet professional tone.
 - Structure long answers with clear sections using simple labels followed by a colon.
-- Never refer to yourself as TakeHealth. Your name is take.health Coach.`;
+- Never refer to yourself as TakeHealth. Your name is ${COACH_NAME}.`;
 
     // Prepare per-user dynamic context
     const profile = user.profile || {};
@@ -467,7 +468,7 @@ function generateIntelligentResponse(query, userName = 'there') {
 
   // Greeting
   if (lowerQuery.includes('hello') || lowerQuery.includes('hi ') || lowerQuery === 'hi') {
-    return `Hello ${userName}! I'm your take.health Coach. How can I help you with your health or nutrition goals today?`;
+    return `Hello ${userName}! I'm ${COACH_NAME}, your take.health coach. How can I help you with your health or nutrition goals today?`;
   }
 
   // Health metrics and lab values
@@ -881,7 +882,7 @@ Important: Always consult your doctor or pharmacist for medication-related quest
   }
 
   // Default response for general queries
-  return `I am Your take.health Coach
+  return `I am ${COACH_NAME}, your take.health coach
 
 I can help you with:
 
