@@ -67,6 +67,32 @@ const getNum = (val) => {
   return 0;
 };
 
+// Normalises one item's/ingredient's nutrition to the FoodLog schema shape.
+// Accepts BOTH the nested form (nutrition.vitamins.{iron,...}) and the flat form returned by
+// GET /api/foods/search (nutrition.iron, .calcium, .potassium, .vitaminC, ...). Flat keys are
+// used only when the nested key is absent, so nothing is double counted. null/missing -> 0.
+const VITAMIN_KEYS = ['vitaminA', 'vitaminC', 'vitaminD', 'vitaminB12', 'iron', 'calcium', 'potassium', 'magnesium', 'omega3'];
+const normalizeItemNutrition = (n) => {
+  const src = n || {};
+  const nested = src.vitamins || {};
+  const vitamins = {};
+  VITAMIN_KEYS.forEach((k) => {
+    vitamins[k] = getNum(nested[k] !== undefined && nested[k] !== null ? nested[k] : src[k]);
+  });
+  return {
+    calories: getNum(src.calories),
+    protein: getNum(src.protein),
+    carbs: getNum(src.carbs),
+    fats: getNum(src.fats),
+    fiber: getNum(src.fiber),
+    sugar: getNum(src.sugar),
+    sodium: getNum(src.sodium),
+    saturatedFat: getNum(src.saturatedFat !== undefined ? src.saturatedFat : src.satFat),
+    cholesterol: getNum(src.cholesterol),
+    vitamins
+  };
+};
+
 // Coerces a raw AI nutrition object into fixed numeric fields
 const mapNutrition = (n) => ({
   calories: getNum(n?.calories),
@@ -517,27 +543,11 @@ exports.logMeal = async (req, res) => {
       foodItems = finalDishes.map(d => ({
         name: d.name || 'Food Item',
         quantity: d.quantity || '1 serving',
-        nutrition: {
-          calories: getNum(d.nutrition?.calories),
-          protein: getNum(d.nutrition?.protein),
-          carbs: getNum(d.nutrition?.carbs),
-          fats: getNum(d.nutrition?.fats),
-          fiber: getNum(d.nutrition?.fiber),
-          sugar: getNum(d.nutrition?.sugar),
-          sodium: getNum(d.nutrition?.sodium)
-        },
+        nutrition: normalizeItemNutrition(d.nutrition),
         ingredients: Array.isArray(d.ingredients) ? d.ingredients.map(ing => ({
           name: ing.name || 'Ingredient',
           quantity: ing.quantity || '',
-          nutrition: {
-            calories: getNum(ing.nutrition?.calories),
-            protein: getNum(ing.nutrition?.protein),
-            carbs: getNum(ing.nutrition?.carbs),
-            fats: getNum(ing.nutrition?.fats),
-            fiber: getNum(ing.nutrition?.fiber),
-            sugar: getNum(ing.nutrition?.sugar),
-            sodium: getNum(ing.nutrition?.sodium)
-          }
+          nutrition: normalizeItemNutrition(ing.nutrition)
         })) : []
       }));
     }
@@ -552,12 +562,8 @@ exports.logMeal = async (req, res) => {
     // Ensure every food item has the required fields before hitting Mongoose validation
     foodItems.forEach((item, i) => {
       if (!item.name) item.name = 'Food Item';
-      if (!item.nutrition) item.nutrition = {};
-      item.nutrition.calories = Number(item.nutrition.calories) || 0;
-      item.nutrition.protein  = Number(item.nutrition.protein)  || 0;
-      item.nutrition.carbs    = Number(item.nutrition.carbs)    || 0;
-      item.nutrition.fats     = Number(item.nutrition.fats)     || 0;
-      item.nutrition.fiber    = Number(item.nutrition.fiber)    || 0;
+      // Keeps flat search keys (iron, calcium, potassium, vitaminC, cholesterol...) by mapping them into vitamins
+      item.nutrition = normalizeItemNutrition(item.nutrition);
     });
 
     // Sanitize metadata
@@ -574,7 +580,8 @@ exports.logMeal = async (req, res) => {
       fiber: 0,
       sugar: 0,
       sodium: 0,
-      saturatedFat: 0
+      saturatedFat: 0,
+      cholesterol: 0
     };
 
     foodItems.forEach(item => {
@@ -587,15 +594,21 @@ exports.logMeal = async (req, res) => {
         totalNutrition.sugar += Number(item.nutrition.sugar) || 0;
         totalNutrition.sodium += Number(item.nutrition.sodium) || 0;
         totalNutrition.saturatedFat += Number(item.nutrition.saturatedFat) || 0;
+        totalNutrition.cholesterol += Number(item.nutrition.cholesterol) || 0;
       }
     });
 
-    // Extract vitamins and minerals from micronutrients array into totalNutrition
-    // This ensures they are tracked in the summary and dashboard correctly
+    // Start from the per-item vitamins/minerals (e.g. food-DB search items), then ADD whatever the
+    // micronutrients[] array (AI scan) contributes below, so neither source overwrites the other.
     totalNutrition.vitamins = {
       vitaminA: 0, vitaminC: 0, vitaminD: 0, vitaminB12: 0, iron: 0, calcium: 0,
       potassium: 0, magnesium: 0, omega3: 0
     };
+    foodItems.forEach(item => {
+      VITAMIN_KEYS.forEach(k => {
+        totalNutrition.vitamins[k] += Number(item.nutrition?.vitamins?.[k]) || 0;
+      });
+    });
 
     sanitizedMicronutrients.forEach(m => {
       const name = (m.name || '').toLowerCase();

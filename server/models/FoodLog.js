@@ -11,6 +11,7 @@ const nutritionSchema = new mongoose.Schema({
   // Moderation nutrient (Diet Quality Score) — grams, top-level like sugar/
   // sodium rather than under `vitamins`, since it's not a vitamin/mineral.
   saturatedFat: { type: Number, default: 0 },
+  cholesterol: { type: Number, default: 0 }, // mg
   vitamins: {
     vitaminA: { type: Number, default: 0 },
     vitaminC: { type: Number, default: 0 },
