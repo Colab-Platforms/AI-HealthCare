@@ -62,6 +62,8 @@ router.post('/profile-questions/:key', protect, async (req, res) => {
         const r = await require('../modules/health-profile/services/vitalProfileQuestions')
             .answerVitalQuestion(req.user._id, req.params.key, req.body || {});
         if (r.status !== 200) return res.status(r.status).json({ success: false, code: r.code, message: r.message, ...(r.question ? { question: r.question } : {}) });
+        // A "yes" also closes the same question on a lab report (8 Dec).
+        if ((req.body || {}).answer === 'yes') await require('../modules/health-profile/services/doctorQuestions').closeCovered(req.user._id);
         res.json({ success: true, question: r.question });
     } catch (error) {
         console.error('Error answering vital question:', error.message);

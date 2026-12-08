@@ -21,7 +21,7 @@ const { getSleepGoal } = require('../utils/sleepGoal');
 const { getStepGoal } = require('../utils/stepGoal');
 const { buildAlcoholContextForAI, buildSmokeContextForAI } = require('../utils/alcoholLog');
 const UsageLog = require('../models/UsageLog');
-const { handleCoachV2 } = require('../modules/ai-coach/chatHandler');
+const { handleCoachV2, parseConfirm } = require('../modules/ai-coach/chatHandler');
 const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 // Caps so a heavy user's history can't silently balloon the prompt.
@@ -36,10 +36,20 @@ function joinCapped(arr, formatter = (x) => x) {
 // AI Chat endpoint - Requires authentication for personalized context
 router.post('/chat', protect, requireHealthConsent, aiLimiter, requireFeature('aiHealthCoach'), async (req, res) => {
   try {
-    const { query, conversationHistory } = req.body;
+    let { query } = req.body;
+    const { conversationHistory } = req.body;
     const user = req.user;
 
-    if (!query || query.trim().length === 0) {
+    // The coach card's button (8 Dec): { confirm: { id, answer: 'yes' | 'no' } }.
+    // A malformed one is refused here; the query can then be just the label shown.
+    const confirm = parseConfirm(req.body);
+    if (!confirm.ok) {
+      return res.status(400).json({ success: false, message: 'confirm must be { id, answer: "yes" | "no" }' });
+    }
+    if (confirm.confirm && (!query || !String(query).trim())) {
+      query = confirm.confirm.answer === 'yes' ? 'Yes' : 'No';
+      req.body.query = query;
+    } else if (!query || query.trim().length === 0) {
       return res.status(400).json({ success: false, message: 'Query is required' });
     }
 

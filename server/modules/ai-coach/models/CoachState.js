@@ -30,6 +30,8 @@ const coachStateSchema = new mongoose.Schema({
     pendingLog: {
         entries: { type: [mongoose.Schema.Types.Mixed], default: undefined },
         askedAt: Date,
+        confirmId: { type: String, maxlength: 64 }, // one card = one id (tools/confirmCard.js)
+        reasked: Boolean,                          // asked once more after a non-answer
     },
     // "Want me to tell you what to focus on today?" was offered (greeting):
     // the next short "yes" asks for the day plan, "no" just closes it.
@@ -46,6 +48,8 @@ const coachStateSchema = new mongoose.Schema({
     pendingConfirm: {
         facts: { type: [mongoose.Schema.Types.Mixed], default: undefined },
         askedAt: Date,
+        confirmId: { type: String, maxlength: 64 },
+        reasked: Boolean,
     },
     // A request paused by a blocking question ("meal generate karo" -> "pait
     // kaisa hai?"): resumed with the user's answer on the next message.
@@ -60,6 +64,8 @@ const coachStateSchema = new mongoose.Schema({
     pendingFoodLog: {
         entry: mongoose.Schema.Types.Mixed,
         askedAt: Date,
+        confirmId: { type: String, maxlength: 64 },
+        reasked: Boolean,
     },
     // "Add this kind of meal to your 7-day plan?" was asked: the reply it refers to.
     pendingMealPref: {
@@ -70,6 +76,26 @@ const coachStateSchema = new mongoose.Schema({
         items: { type: [mongoose.Schema.Types.Mixed], default: undefined }, // [{ target, value, historyId }]
         savedAt: Date,
     },
+    // "Has a doctor told you ...?" asked in chat (8 Dec): the open question from a
+    // report or home readings (health-profile/services/doctorQuestions).
+    pendingDoctor: {
+        key: { type: String, maxlength: 40 },
+        options: { type: [String], default: undefined },
+        sources: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+        question: { english: String, hinglish: String },
+        askedAt: Date,
+        confirmId: { type: String, maxlength: 64 },
+        needOption: Boolean, // "haan" with two options: asked which one
+    },
+    // Logs saved from chat (8 Dec), so "undo" can delete them: [{ kind, id, label }].
+    lastLogged: {
+        items: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+        savedAt: Date,
+    },
+    // The last card answered (button or "haan"). Claimed atomically before
+    // saving, so a double tap or a retried request never saves twice.
+    // Written only by coachStateRepo.claimConfirm, never by the graph's save.
+    lastConfirmId: { type: String, maxlength: 64 },
     // Activity guard (health-profile/services/activityGuard, 27 Nov): the last
     // alert the coach raised about something the user did (e.g. a workout that
     // clashes with a medicine), so the chat knows what "kyu?" refers to; and

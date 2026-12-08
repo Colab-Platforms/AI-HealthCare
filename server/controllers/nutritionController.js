@@ -842,14 +842,22 @@ exports.updateFoodLog = async (req, res) => {
 };
 
 // Delete food log
+// Delete one meal log and refresh the day's summary (8 Dec). Shared by
+// DELETE /api/nutrition/logs/:id and the coach's "undo".
+// -> the deleted log, or null when not this user's.
+async function deleteFoodLogInternal(userId, id) {
+  const foodLog = await FoodLog.findOneAndDelete({ _id: id, userId });
+  if (!foodLog) return null;
+  await updateDailySummary(userId, foodLog.timestamp);
+  return foodLog;
+}
+exports.deleteFoodLogInternal = deleteFoodLogInternal;
+
 exports.deleteFoodLog = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const foodLog = await FoodLog.findOneAndDelete({
-      _id: id,
-      userId: req.user._id
-    });
+    const foodLog = await deleteFoodLogInternal(req.user._id, id);
 
     if (!foodLog) {
       return res.status(404).json({
@@ -857,9 +865,6 @@ exports.deleteFoodLog = async (req, res) => {
         message: 'Food log not found'
       });
     }
-
-    // Update daily summary
-    await updateDailySummary(req.user._id, foodLog.timestamp);
 
     res.json({
       success: true,

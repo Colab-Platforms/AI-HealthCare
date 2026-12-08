@@ -512,17 +512,32 @@ exports.updateExerciseLog = async (req, res) => {
 };
 
 // Delete exercise log
+// Delete one workout and refresh what was built from it (8 Dec). Shared by
+// DELETE /api/exercise/logs/:id and the coach's "undo". Also recomputes the
+// day's NutritionSummary (calories burned), which the create path does and the
+// delete path used to skip. -> the deleted log, or null when not this user's.
+async function deleteExerciseLogInternal(userId, id) {
+  const exerciseLog = await ExerciseLog.findOneAndDelete({ _id: id, userId });
+  if (!exerciseLog) return null;
+  await updateDailyExerciseSummary(userId, exerciseLog.timestamp);
+  const dateStr = exerciseLog.timestamp.toISOString().split('T')[0];
+  await require('./nutritionController').updateDailySummaryInternal(userId, dateStr).catch((err) => {
+    console.error('[Exercise] NutritionSummary recompute failed:', err.message);
+  });
+  cache.delete(`dashboard:${userId}`);
+  return exerciseLog;
+}
+exports.deleteExerciseLogInternal = deleteExerciseLogInternal;
+
 exports.deleteExerciseLog = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const exerciseLog = await ExerciseLog.findOneAndDelete({ _id: id, userId: req.user._id });
+    const exerciseLog = await deleteExerciseLogInternal(req.user._id, id);
 
     if (!exerciseLog) {
       return res.status(404).json({ success: false, message: 'Exercise log not found' });
     }
-
-    await updateDailyExerciseSummary(req.user._id, exerciseLog.timestamp);
 
     res.json({
       success: true,
