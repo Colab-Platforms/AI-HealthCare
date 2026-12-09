@@ -51,6 +51,8 @@ function SpaGate() {
   );
 }
 
+//this is the App.jsx file
+
 export default function App() {
   const { user, isAdmin, isTakeAdmin, isSuperAdmin, isDoctor } = useAuth();
   const location = useLocation();
