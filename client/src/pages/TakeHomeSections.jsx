@@ -269,7 +269,8 @@ export function Markers() {
    Files are web-sized copies in /public/voices (720x1280 MP4 + a poster image each).
    Desktop: hovering a card plays a silent preview. Click / tap: opens the video large with
    sound in a pop-up player (Esc, the close button or a click outside closes it). */
-const VOICES = Array.from({ length: 7 }, (_, i) => ({ src: `/voices/voice-${i + 1}.mp4`, poster: `/voices/voice-${i + 1}.jpg` }));
+// voice-7 (the cliff-top video) was removed from the site on request.
+const VOICES = Array.from({ length: 6 }, (_, i) => ({ src: `/voices/voice-${i + 1}.mp4`, poster: `/voices/voice-${i + 1}.jpg` }));
 
 function VoiceCard({ v, i, onOpen, reveal, copy = false }) {
   const ref = useRef(null);
