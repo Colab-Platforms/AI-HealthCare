@@ -27,13 +27,19 @@ async function defaultLoad(userId, now) {
         HealthMetric.findOne({ userId, type: 'blood_sugar' }).sort({ recordedAt: -1 }).select('value recordedAt').lean(),
         HealthReport.findOne({ user: userId, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).select('createdAt reportDate reportType aiAnalysis.metrics').lean(),
     ]);
-    const [vaultFiles, foodDays, workouts, doctorQuestions] = await Promise.all([
+    const istKey = (d) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+    const todayKey = istKey(now);
+    const yesterdayKey = istKey(new Date(now.getTime() - DAY));
+    const [vaultFiles, foodDays, workouts, doctorQuestions, journals, sleepNights14] = await Promise.all([
         VaultReport.find({ userId, status: 'active', createdAt: { $gt: report?.createdAt || new Date(0), $gte: new Date(now.getTime() - 30 * DAY) } })
             .sort({ createdAt: -1 }).limit(3).select('_id title createdAt').lean(),
         NutritionSummary.countDocuments({ userId, date: { $gte: since14 }, totalCalories: { $gt: 0 } }),
         ExerciseLog.countDocuments({ userId, timestamp: { $gte: since14 } }),
         // Open "Has a doctor told you ...?" questions (reports + home readings, 8 Dec).
         require('../../health-profile/services/doctorQuestions').listOpen(userId).catch(() => []),
+        // Day journal (8 Dec): today / yesterday, and whether patterns can be learnt at all.
+        require('../../../models/DailyJournal').find({ user: userId, dateKey: { $in: [todayKey, yesterdayKey] } }).select('dateKey stress').lean().catch(() => []),
+        require('../../../models/SleepSession').countDocuments({ user: userId, date: { $gte: since14 } }).catch(() => 0),
     ]);
 
     const weights = [
@@ -51,6 +57,11 @@ async function defaultLoad(userId, now) {
         vaultFiles: vaultFiles.map((v) => ({ id: String(v._id), title: v.title, at: v.createdAt })),
         activity: { foodDays14: foodDays, workouts14: workouts },
         doctorQuestions,
+        journal: {
+            todayStress: journals.find((j) => j.dateKey === todayKey)?.stress || null,
+            yesterdayStress: journals.find((j) => j.dateKey === yesterdayKey)?.stress || null,
+            sleepNights14,
+        },
     };
 }
 

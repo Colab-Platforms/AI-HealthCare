@@ -92,6 +92,14 @@ const RULES = [
         topics: ['sleep', 'nutrition'],
     },
     {
+        // "Why is my sleep bad?", "what affects my recovery?" (8 Dec): the
+        // user's own habit patterns, with sleep / recovery for the numbers.
+        name: 'patterns',
+        re: /\b(kyun|kyu|kyon|why|pattern\w*|affect\w*|asar|reason|wajah)\b[^?.]{0,40}\b(neend|sleep|recovery|hrv|thak\w*|tired|energy)\b|\b(neend|sleep|recovery|hrv)\b[^?.]{0,40}\b(kyun|kyu|kyon|why|kharab|bad|worse|affect\w*|asar|wajah)\b/i,
+        specialists: ['patterns', 'sleep', 'recovery'],
+        topics: ['sleep'],
+    },
+    {
         // Home BP / sugar / HbA1c readings (8 Dec): prefetched while the
         // classifier runs, so "mera BP kaisa hai?" can take the fast path.
         name: 'home readings',

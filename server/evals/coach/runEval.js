@@ -62,7 +62,7 @@ async function judge(rubric, message, reply) {
 async function runCase(c) {
     const hp = c.profile;
     currentData = c.data || {};
-    const saved = { food: [], logs: [], facts: [], doctor: [], deleted: [] };
+    const saved = { food: [], logs: [], facts: [], doctor: [], deleted: [], journal: [] };
     const deps = {
         client,
         coachStateRepo: createMemoryCoachStateRepo(),
@@ -108,6 +108,7 @@ async function runCase(c) {
             },
             logger: { warn() {} },
         }),
+        journalTools: { record: async (_u, dateKey, fields) => { saved.journal.push(`${dateKey}:${JSON.stringify(fields)}`); return fields; } },
         specialistDeps: {},
         logger: { warn() {}, error() {}, info() {} },
     };

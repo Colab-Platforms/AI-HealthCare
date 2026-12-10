@@ -1,0 +1,330 @@
+{
+  "at": "2026-12-05T12:55:41.190Z",
+  "seconds": 64,
+  "steps": [
+    {
+      "name": "1. Breakfast: poha",
+      "logStatus": 200,
+      "firstChangeMs": 1169,
+      "polls": 4,
+      "diff": {
+        "overall": "NEW",
+        "nutrition": "NEW"
+      },
+      "cards": {
+        "overall": {
+          "title": "Day's just getting started",
+          "text": "Your day is still going, and so far only one meal is logged while sleep, activity, and water haven't been logged yet. Log your next meal and a glass of water when you get a chance this afternoon.",
+          "updatedAt": "2026-12-05T12:54:39.968Z"
+        },
+        "nutrition": {
+          "title": "Solid start, water still waiting",
+          "text": "Your one logged meal looks mostly healthy, which is a good base for the day. Later, with lunch, have a glass of water and add a protein food like paneer or dal to your plate.",
+          "updatedAt": "2026-12-05T12:54:41.297Z"
+        }
+      }
+    },
+    {
+      "name": "2. Sleep: 6 h last night",
+      "logStatus": 200,
+      "firstChangeMs": 1096,
+      "polls": 6,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "same",
+        "sleep": "NEW"
+      },
+      "cards": {
+        "overall": {
+          "title": "Sleep was short, day still going",
+          "text": "Last night's sleep fell well short of your goal, and you've only logged one meal so far. Try logging your next meal this afternoon so we can see how the food is going.",
+          "updatedAt": "2026-12-05T12:54:46.671Z"
+        },
+        "nutrition": {
+          "title": "Solid start, water still waiting",
+          "text": "Your one logged meal looks mostly healthy, which is a good base for the day. Later, with lunch, have a glass of water and add a protein food like paneer or dal to your plate.",
+          "updatedAt": "2026-12-05T12:54:41.297Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        }
+      }
+    },
+    {
+      "name": "3. Water: 500 ml",
+      "logStatus": 200,
+      "firstChangeMs": 1072,
+      "polls": 5,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "UPDATED",
+        "sleep": "same",
+        "hydration": "NEW"
+      },
+      "cards": {
+        "overall": {
+          "title": "Sleep was short, day still going",
+          "text": "Last night came in well short of your sleep goal, and you've logged just one meal so far with water running low. Try a glass of water now and log your next meal with lunch this afternoon.",
+          "updatedAt": "2026-12-05T12:54:50.494Z"
+        },
+        "nutrition": {
+          "title": "A solid start, water needs a boost",
+          "text": "Your one logged meal looks mostly healthy, which is a good start. Water is running low so far, so keep a glass nearby as the day goes on. Have a glass with lunch and another in the afternoon.",
+          "updatedAt": "2026-12-05T12:54:51.792Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's running a bit light so far",
+          "text": "You're not far off where you'd like to be on water yet, but it's still lagging behind your goal for this point in the day. Try sipping a glass with your next meal, and aim to top up gradually through the afternoon.",
+          "updatedAt": "2026-12-05T12:54:52.958Z"
+        }
+      }
+    },
+    {
+      "name": "4. Workout 1: running 30 min",
+      "logStatus": 200,
+      "firstChangeMs": 1474,
+      "polls": 6,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "same",
+        "sleep": "same",
+        "hydration": "same",
+        "fitness": "NEW"
+      },
+      "cards": {
+        "overall": {
+          "title": "Sleep was short, workout counted",
+          "text": "Your sleep came in well short of your goal, but your workout counted this day, which helps. Water is still light, so have a glass with your next meal this afternoon.",
+          "updatedAt": "2026-12-05T12:54:55.988Z"
+        },
+        "nutrition": {
+          "title": "A solid start, water needs a boost",
+          "text": "Your one logged meal looks mostly healthy, which is a good start. Water is running low so far, so keep a glass nearby as the day goes on. Have a glass with lunch and another in the afternoon.",
+          "updatedAt": "2026-12-05T12:54:51.792Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's running a bit light so far",
+          "text": "You're not far off where you'd like to be on water yet, but it's still lagging behind your goal for this point in the day. Try sipping a glass with your next meal, and aim to top up gradually through the afternoon.",
+          "updatedAt": "2026-12-05T12:54:52.958Z"
+        },
+        "fitness": {
+          "title": "Workout done",
+          "text": "Your workout (a run) is logged, and steps have not synced yet. Keep your phone or watch with you so your next walk counts too.",
+          "updatedAt": "2026-12-05T12:54:59.269Z"
+        }
+      }
+    },
+    {
+      "name": "5. Lunch: paneer roti (2nd meal)",
+      "logStatus": 200,
+      "firstChangeMs": 1119,
+      "polls": 9,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "UPDATED",
+        "sleep": "same",
+        "hydration": "same",
+        "fitness": "same"
+      },
+      "cards": {
+        "overall": {
+          "title": "Sleep was short, workout counted",
+          "text": "Your sleep came in well short of your goal, and your workout counted toward the day. Aim for a protein-rich vegetarian lunch like lentils, tofu, or chickpeas to fill the gap.",
+          "updatedAt": "2026-12-05T12:55:09.026Z"
+        },
+        "nutrition": {
+          "title": "Your meals so far",
+          "text": "A couple of meals are logged so far, and calories are still on the low side and water is still on the low side. After your workout, protein is still under your goal, and your muscles need it to recover. Include dal, chana or paneer in what you eat later in the day.",
+          "updatedAt": "2026-12-05T12:55:05.957Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's running a bit light so far",
+          "text": "You're not far off where you'd like to be on water yet, but it's still lagging behind your goal for this point in the day. Try sipping a glass with your next meal, and aim to top up gradually through the afternoon.",
+          "updatedAt": "2026-12-05T12:54:52.958Z"
+        },
+        "fitness": {
+          "title": "Workout done",
+          "text": "Your workout (a run) is logged, and steps have not synced yet. Keep your phone or watch with you so your next walk counts too.",
+          "updatedAt": "2026-12-05T12:54:59.269Z"
+        }
+      }
+    },
+    {
+      "name": "6. Workout 2: yoga 30 min",
+      "logStatus": 200,
+      "firstChangeMs": 1141,
+      "polls": 4,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "same",
+        "sleep": "same",
+        "hydration": "same",
+        "fitness": "UPDATED"
+      },
+      "cards": {
+        "overall": {
+          "title": "Sleep was short, workout counted",
+          "text": "Your sleep came in well under your goal, and your workout counted toward the day so far. Your meals are light and protein is low, so add a protein-rich vegetarian food like Greek yogurt or lentils with your next meal.",
+          "updatedAt": "2026-12-05T12:55:10.577Z"
+        },
+        "nutrition": {
+          "title": "Your meals so far",
+          "text": "A couple of meals are logged so far, and calories are still on the low side and water is still on the low side. After your workout, protein is still under your goal, and your muscles need it to recover. Include dal, chana or paneer in what you eat later in the day.",
+          "updatedAt": "2026-12-05T12:55:05.957Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's running a bit light so far",
+          "text": "You're not far off where you'd like to be on water yet, but it's still lagging behind your goal for this point in the day. Try sipping a glass with your next meal, and aim to top up gradually through the afternoon.",
+          "updatedAt": "2026-12-05T12:54:52.958Z"
+        },
+        "fitness": {
+          "title": "Your run and yoga both counted",
+          "text": "Your workout counted this morning, a run and a yoga session, which is a real effort. Later, try a light stretch break after lunch to keep things moving.",
+          "updatedAt": "2026-12-05T12:55:12.725Z"
+        }
+      }
+    },
+    {
+      "name": "7. Snack: samosa (3rd meal)",
+      "logStatus": 200,
+      "firstChangeMs": 1123,
+      "polls": 7,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "UPDATED",
+        "sleep": "same",
+        "hydration": "same",
+        "fitness": "same"
+      },
+      "cards": {
+        "overall": {
+          "title": "Day still going, sleep was short",
+          "text": "Last night came up well short of your sleep goal, and you've logged a workout so far this day. Your protein and water are running low, so with your next meal add a vegetarian protein like beans, lentils, or tofu. Try to get some water in soon, too.",
+          "updatedAt": "2026-12-05T12:55:15.955Z"
+        },
+        "nutrition": {
+          "title": "Protein's lagging, let's fix dinner",
+          "text": "You've had a good start with your meals and you're about halfway through your calories. Your workout makes protein matter more, since it helps your body recover. Try adding a protein-rich food to your next meal.",
+          "updatedAt": "2026-12-05T12:55:19.871Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's running a bit light so far",
+          "text": "You're not far off where you'd like to be on water yet, but it's still lagging behind your goal for this point in the day. Try sipping a glass with your next meal, and aim to top up gradually through the afternoon.",
+          "updatedAt": "2026-12-05T12:54:52.958Z"
+        },
+        "fitness": {
+          "title": "Your run and yoga both counted",
+          "text": "Your workout counted this morning, a run and a yoga session, which is a real effort. Later, try a light stretch break after lunch to keep things moving.",
+          "updatedAt": "2026-12-05T12:55:12.725Z"
+        }
+      }
+    },
+    {
+      "name": "8. Dinner: dal rice (4th meal)",
+      "logStatus": 200,
+      "firstChangeMs": 1121,
+      "polls": 7,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "UPDATED",
+        "sleep": "same",
+        "hydration": "same",
+        "fitness": "same"
+      },
+      "cards": {
+        "overall": {
+          "title": "Your day is still in progress",
+          "text": "You got in a logged workout, and meals and calories are close to where they should be so far. For more protein, swap some of your rice or roti for dal, chana or paneer.",
+          "updatedAt": "2026-12-05T12:55:23.171Z"
+        },
+        "nutrition": {
+          "title": "Your meals so far",
+          "text": "Your main meals are logged (some of it fried or junk), and calories are close to your goal and water is still on the low side. After your workout, protein is still under your goal, and your muscles need it to recover. Swap some rice or roti for dal, chana or paneer.",
+          "updatedAt": "2026-12-05T12:55:27.117Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's running a bit light so far",
+          "text": "You're not far off where you'd like to be on water yet, but it's still lagging behind your goal for this point in the day. Try sipping a glass with your next meal, and aim to top up gradually through the afternoon.",
+          "updatedAt": "2026-12-05T12:54:52.958Z"
+        },
+        "fitness": {
+          "title": "Your run and yoga both counted",
+          "text": "Your workout counted this morning, a run and a yoga session, which is a real effort. Later, try a light stretch break after lunch to keep things moving.",
+          "updatedAt": "2026-12-05T12:55:12.725Z"
+        }
+      }
+    },
+    {
+      "name": "9. Water: +1000 ml (1500 total)",
+      "logStatus": 200,
+      "firstChangeMs": 1052,
+      "polls": 10,
+      "diff": {
+        "overall": "UPDATED",
+        "nutrition": "UPDATED",
+        "sleep": "same",
+        "hydration": "UPDATED",
+        "fitness": "same"
+      },
+      "cards": {
+        "overall": {
+          "title": "Good food and water so far",
+          "text": "Your meals and water have been on track so far, and you got a workout in, but protein is about half of where it should be. Swap some of your rice or roti for dal, chana or paneer to add more protein.",
+          "updatedAt": "2026-12-05T12:55:30.900Z"
+        },
+        "nutrition": {
+          "title": "Your meals so far",
+          "text": "Your main meals are logged (some of it fried or junk), and calories are close to your goal and water is close to your goal. After your workout, protein is still under your goal, and your muscles need it to recover. Swap some rice or roti for dal, chana or paneer.",
+          "updatedAt": "2026-12-05T12:55:34.971Z"
+        },
+        "sleep": {
+          "title": "Well short of sleep last night",
+          "text": "You got well short of your sleep goal last night, though the sleep you did get was good quality. Tonight, try heading to bed noticeably earlier so you can make up some of that ground.",
+          "updatedAt": "2026-12-05T12:54:47.819Z"
+        },
+        "hydration": {
+          "title": "Water's nearly where you want it",
+          "text": "You're pretty close to your water goal, so the day is going well on this front. Try a glass with your next meal to get the rest of the way.",
+          "updatedAt": "2026-12-05T12:55:37.299Z"
+        },
+        "fitness": {
+          "title": "Your run and yoga both counted",
+          "text": "Your workout counted this morning, a run and a yoga session, which is a real effort. Later, try a light stretch break after lunch to keep things moving.",
+          "updatedAt": "2026-12-05T12:55:12.725Z"
+        }
+      }
+    }
+  ]
+}

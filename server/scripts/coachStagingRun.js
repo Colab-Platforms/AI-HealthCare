@@ -136,6 +136,7 @@ function buildDeps() {
         activityLogTools: createActivityLogTools(),
         healthLogTools: require('../modules/ai-coach/tools/healthLogTools').createHealthLogTools(),
         doctorTools: require('../modules/ai-coach/tools/doctorTools').createDoctorTools(),
+        journalTools: { record: (userId, dateKey, fields) => require('../modules/ai-coach/journal/journalService').recordJournal(userId, dateKey, fields) },
         client: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
         getProfileContext,
         getTargets,

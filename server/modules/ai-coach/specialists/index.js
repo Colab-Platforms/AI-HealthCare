@@ -7,6 +7,7 @@ const { medicalLabSpecialist } = require('./medicalLab');
 const { progressSpecialist } = require('./progress');
 const { habitsSpecialist } = require('./habits');
 const { vitalsSpecialist } = require('./vitals');
+const { patternsSpecialist } = require('./patterns');
 
 const REGISTRY = {
     recovery: recoverySpecialist,
@@ -17,6 +18,7 @@ const REGISTRY = {
     progress: progressSpecialist,
     habits: habitsSpecialist,
     vitals: vitalsSpecialist, // home BP / sugar / HbA1c readings (8 Dec)
+    patterns: patternsSpecialist, // habit -> sleep / recovery patterns (8 Dec)
 };
 
 const timeoutAfter = (ms) => new Promise((resolve) => {

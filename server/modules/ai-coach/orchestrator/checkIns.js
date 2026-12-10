@@ -13,7 +13,11 @@
 // Each check-in has its own snooze (askedLog key) so it doesn't nag.
 
 const DAY = 86400000;
-const SNOOZE_DAYS = { weight: 7, glucose: 7, vault: 14, report: 30, doctor: 1 };
+const SNOOZE_DAYS = { weight: 7, glucose: 7, vault: 14, report: 30, doctor: 1, journal: 1 };
+// Evening journal question (8 Dec): after 6 pm India time, once a day, only
+// when sleep is logged often enough (3+ nights in 14 days) for a pattern.
+const JOURNAL_FROM_HOUR = 18;
+const JOURNAL_MIN_NIGHTS = 3;
 
 // "Has a doctor told you ...?" (8 Dec): asked in chat only when the message is
 // about that condition's area, so it never comes out of nowhere.
@@ -234,6 +238,22 @@ function pickCheckIn({ classification, gapQuestion, symptoms = [], symptomUpdate
         return {
             kind: 'report', key: 'checkin:report',
             instruction: `Their latest lab report is ${daysAgo(f.report.at, now)} days old and had out-of-range ${f.report.abnormal.slice(0, 3).join(', ')}. As the last line, suggest a re-test and uploading it, so you can see whether it has improved.`,
+        };
+    }
+
+    // 8. evening journal (lowest): how stressful the day was, for personal
+    // patterns. Never while a symptom is open, never twice a day, never when
+    // there is too little sleep data for it to ever be used.
+    const j = f.journal;
+    const istHour = new Date(now.getTime() + 330 * 60000).getUTCHours();
+    if (j && !j.todayStress && istHour >= JOURNAL_FROM_HOUR && (j.sleepNights14 || 0) >= JOURNAL_MIN_NIGHTS
+        && !symptoms.length && !snoozed(askedLog, 'checkin:journal', SNOOZE_DAYS.journal, now)) {
+        const q = j.yesterdayStress === 'high'
+            ? { en: 'Yesterday was stressful. How was stress today: low, okay or high?', hi: 'Kal stress zyada tha. Aaj stress kaisa raha: kam, theek ya zyada?' }
+            : { en: 'How was stress today: low, okay or high?', hi: 'Aaj stress kaisa raha: kam, theek ya zyada?' };
+        return {
+            kind: 'journal', key: 'checkin:journal', question: q,
+            instruction: `Their day journal helps find what affects their sleep and recovery. Answer their message first; then, as the last line, ${askExactly(q, hinglish)} It is fine if they skip it.`,
         };
     }
     return null;

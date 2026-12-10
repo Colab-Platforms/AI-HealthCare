@@ -46,6 +46,29 @@ const MEMORY_FORGET_RE = /\b(bhool|bhul) ja(o|na|iye)\b|\bforget (that|it|this|e
 const PAST_TENSE_RE = /\b(gaya|gayi|gaye|forgot|forgotten)\b/i;
 const isMemoryForget = (m) => MEMORY_FORGET_RE.test(m) && !PAST_TENSE_RE.test(m) && wordCount(m) <= 10;
 const isMemoryShow = (m) => MEMORY_SHOW_RE.test(m) && wordCount(m) <= 12;
+// Day journal (8 Dec): stress / evening caffeine / late screen the user said
+// about today or yesterday, saved for personal patterns (not a health fact,
+// no card). Only from the classifier's real reading, never the fast path's guess.
+async function recordJournalFrom(classification, state, d, config) {
+    const j = classification?.journal;
+    if (!j || !d.journalTools || classification.provisional) return;
+    const fields = {
+        ...(j.stress && j.stress !== 'unknown' ? { stress: j.stress } : {}),
+        ...(j.caffeineLate === 'yes' || j.caffeineLate === 'no' ? { caffeineLate: j.caffeineLate === 'yes' } : {}),
+        ...(j.screenLate === 'yes' || j.screenLate === 'no' ? { screenLate: j.screenLate === 'yes' } : {}),
+    };
+    if (!Object.keys(fields).length) return;
+    const now = new Date(state.now || Date.now());
+    const day = new Date(now.getTime() - (j.day === 'yesterday' ? 86400000 : 0));
+    const dateKey = new Date(day.getTime() + 330 * 60000).toISOString().slice(0, 10);
+    try {
+        const saved = await d.journalTools.record(state.userId, dateKey, fields);
+        if (saved) write(config, { type: 'journal_saved', dateKey, fields: saved });
+    } catch (err) {
+        d.logger.warn(`[AICoach] journal not saved: ${err.message}`);
+    }
+}
+
 // Logs saved from chat can be undone for this long (8 Dec).
 const LOG_UNDO_WINDOW_MS = 10 * 60 * 1000;
 const { parseSymptomReply } = require('../tools/symptomTools');
@@ -701,6 +724,8 @@ async function actionsNode(state, config) {
     next.pendingQuestion = null;
     next.pendingRequest = null;
 
+    if (!state.action) await recordJournalFrom(state.classification, state, d, config);
+
     // Symptoms: new ones open an episode; "theek ho gaya" closes one (only the
     // user closes an episode). Never on undo / yes / no messages.
     let symptomChanges = [];
@@ -1203,6 +1228,7 @@ async function reconcileNode(state, config) {
     // already streamed in state.classification.language, so neutral keeps it.
     const lang = resolveLanguage({ message: state.message, classifierLanguage: full.language, previous: state.classification.language });
     full = { ...full, language: lang };
+    if (!state.action) await recordJournalFrom(full, state, d, config);
     const next = { ...state.nextCoachState };
     let appended = '';
     const say = (text) => { appended += text; write(config, { type: 'token', text }); };

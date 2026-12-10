@@ -90,6 +90,9 @@ function scopeData({ classification = {}, specialistResults = [], targets = null
     const metrics = classification.askedMetrics || [];
     if (mode === 'specific' && metrics.length) {
         const wanted = new Set(specialistsForMetrics(metrics));
+        // "Why is my sleep bad?" names sleep but asks for the cause: the user's
+        // own patterns stay (they are fetched only for such questions, 8 Dec).
+        wanted.add('patterns');
         const needsTargets = metrics.some((m) => ['steps', 'calories', 'protein', 'water', 'sleep', 'workouts', 'goals'].includes(m));
         return {
             specialistResults: specialistResults.filter((r) => wanted.has(r.specialist)),

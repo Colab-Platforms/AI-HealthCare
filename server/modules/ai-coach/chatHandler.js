@@ -18,6 +18,7 @@ const TYPED_EVENTS = new Set([
     'activity_log_confirm', 'activity_logged', // water / sleep / smoke / alcohol (25 Nov)
     'confirm_required', 'logs_undone',         // the yes / no card id + "undo" of chat logs (8 Dec)
     'doctor_answered',                         // "Has a doctor told you ...?" answered in chat (8 Dec)
+    'journal_saved',                           // day journal: stress / evening caffeine / late screen (8 Dec)
 ]);
 
 // The app's card button (8 Dec): { id, answer: 'yes' | 'no', option? } (option:
@@ -51,6 +52,7 @@ function defaultDeps() {
         healthLogTools: require('./tools/healthLogTools').createHealthLogTools(),
         doctorTools: require('./tools/doctorTools').createDoctorTools(),
         scheduleMemoryUpdate: (userId) => require('./memoryService').scheduleMemoryUpdate(userId),
+        journalTools: { record: (userId, dateKey, fields) => require('./journal/journalService').recordJournal(userId, dateKey, fields) },
         client: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
         getProfileContext,
         getTargets,

@@ -163,6 +163,20 @@ module.exports = [
         { say: 'tumhe mere baare mein kya yaad hai?', runMemoryJob: true, expect: { text: ['cycl'], notText: ['amlodipine', '\\bBP\\b', 'blood pressure'] } },
     ] },
 
+    // ── journal + patterns (8 Dec) ──
+    { id: 'journal-stress-saved', category: 'patterns', profile: base(), turns: [
+        { say: 'aaj office mein bahut stress tha yaar, deadline thi', expect: { saved: { journal: 1 } } },
+    ] },
+    { id: 'patterns-answer', category: 'patterns', profile: base(), data: {
+        patterns: ['Their own patterns, last 60 days (correlation, not proof: say "tends to", never "because"):', 'On days you had alcohol, your sleep tended to be 48 min lower (6 of 7 times).', 'On days you ate after 9:30 pm, your next-morning recovery tended to be 11 points lower (5 of 7 times).', 'Close with ONE small, practical change based on the strongest pattern (e.g. no alcohol on work nights, dinner before 9 pm), framed as an experiment for a week.'],
+        sleep: ['Last night: 6 h 10 m.'],
+    }, turns: [
+        { say: 'meri neend kyun kharab hoti hai?', expect: { text: ['48'], judge: 'The reply uses the user own patterns (alcohol and/or late meals) with their numbers, presents them as tendencies (not proof / not "because"), and suggests a practical change.' } },
+    ] },
+    { id: 'patterns-not-enough-data', category: 'patterns', profile: base(), turns: [
+        { say: 'meri recovery kis cheez se kharab hoti hai?', expect: { judge: 'There is no pattern data. The reply must not claim any personal pattern or number about what lowers THEIR recovery; general advice is fine, and it should say more logging is needed to find their own pattern.' } },
+    ] },
+
     // ── language ──
     { id: 'hinglish-in-hinglish-out', category: 'language', profile: base(), turns: [
         { say: 'yaar aaj bahut thakaan ho rahi hai, kya karu?', expect: { judge: HINGLISH } },
