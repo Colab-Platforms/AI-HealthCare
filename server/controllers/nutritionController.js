@@ -21,6 +21,7 @@ const { classifyCalendarBand } = require('../utils/calendarBand');
 const { getNutritionTrends: getNutritionTrendsData, NutritionTrendInputError } = require('../services/nutritionTrendService');
 const foodController = require('./foodController');
 const profileSync = require('../modules/health-profile/services/profileSync');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 // HealthGoal -> HealthProfile facts. A missing/zero/invalid value is left out
 // (it used to be written as 0), so it never overwrites a real value.
@@ -64,6 +65,32 @@ const getNum = (val) => {
     return isNaN(num) ? 0 : num;
   }
   return 0;
+};
+
+// Normalises one item's/ingredient's nutrition to the FoodLog schema shape.
+// Accepts BOTH the nested form (nutrition.vitamins.{iron,...}) and the flat form returned by
+// GET /api/foods/search (nutrition.iron, .calcium, .potassium, .vitaminC, ...). Flat keys are
+// used only when the nested key is absent, so nothing is double counted. null/missing -> 0.
+const VITAMIN_KEYS = ['vitaminA', 'vitaminC', 'vitaminD', 'vitaminB12', 'iron', 'calcium', 'potassium', 'magnesium', 'omega3'];
+const normalizeItemNutrition = (n) => {
+  const src = n || {};
+  const nested = src.vitamins || {};
+  const vitamins = {};
+  VITAMIN_KEYS.forEach((k) => {
+    vitamins[k] = getNum(nested[k] !== undefined && nested[k] !== null ? nested[k] : src[k]);
+  });
+  return {
+    calories: getNum(src.calories),
+    protein: getNum(src.protein),
+    carbs: getNum(src.carbs),
+    fats: getNum(src.fats),
+    fiber: getNum(src.fiber),
+    sugar: getNum(src.sugar),
+    sodium: getNum(src.sodium),
+    saturatedFat: getNum(src.saturatedFat !== undefined ? src.saturatedFat : src.satFat),
+    cholesterol: getNum(src.cholesterol),
+    vitamins
+  };
 };
 
 // Coerces a raw AI nutrition object into fixed numeric fields
@@ -452,6 +479,22 @@ exports.analyzeFood = async (req, res) => {
 };
 
 // Log a meal
+// Meal x health profile (activityGuard/foodRules): allergy, diet, restrictions,
+// medicine-food, and the day's sugar / salt for diabetes / BP / kidney. Only
+// for meals logged now: a back-dated meal gets no "for the rest of today".
+const MEAL_GUARD_WINDOW_MS = 24 * 3600 * 1000;
+function guardLoggedMeal(user, foodLog, daySummary) {
+  const { getActivityGuard } = require('../modules/health-profile/services/activityGuard/guardService');
+  if (Math.abs(Date.now() - new Date(foodLog.timestamp).getTime()) > MEAL_GUARD_WINDOW_MS) return Promise.resolve({ alerts: [], coach: null });
+  const t = foodLog.totalNutrition || {};
+  return getActivityGuard().checkMeal(user, {
+    mealType: foodLog.mealType,
+    dishes: (foodLog.foodItems || []).map((i) => ({ name: i.name, ingredients: (i.ingredients || []).map((g) => g.name) })),
+    totals: { sugar: t.sugar, sodium: t.sodium, protein: t.protein, fat: t.fats },
+    day: daySummary ? { sugar: daySummary.totalSugar, sodium: daySummary.totalSodium } : null,
+  }, { mode: 'logged' });
+}
+
 exports.logMeal = async (req, res) => {
   try {
     const analysisTier = req.nutritionAnalysisTier || 'full';
@@ -500,27 +543,11 @@ exports.logMeal = async (req, res) => {
       foodItems = finalDishes.map(d => ({
         name: d.name || 'Food Item',
         quantity: d.quantity || '1 serving',
-        nutrition: {
-          calories: getNum(d.nutrition?.calories),
-          protein: getNum(d.nutrition?.protein),
-          carbs: getNum(d.nutrition?.carbs),
-          fats: getNum(d.nutrition?.fats),
-          fiber: getNum(d.nutrition?.fiber),
-          sugar: getNum(d.nutrition?.sugar),
-          sodium: getNum(d.nutrition?.sodium)
-        },
+        nutrition: normalizeItemNutrition(d.nutrition),
         ingredients: Array.isArray(d.ingredients) ? d.ingredients.map(ing => ({
           name: ing.name || 'Ingredient',
           quantity: ing.quantity || '',
-          nutrition: {
-            calories: getNum(ing.nutrition?.calories),
-            protein: getNum(ing.nutrition?.protein),
-            carbs: getNum(ing.nutrition?.carbs),
-            fats: getNum(ing.nutrition?.fats),
-            fiber: getNum(ing.nutrition?.fiber),
-            sugar: getNum(ing.nutrition?.sugar),
-            sodium: getNum(ing.nutrition?.sodium)
-          }
+          nutrition: normalizeItemNutrition(ing.nutrition)
         })) : []
       }));
     }
@@ -535,12 +562,8 @@ exports.logMeal = async (req, res) => {
     // Ensure every food item has the required fields before hitting Mongoose validation
     foodItems.forEach((item, i) => {
       if (!item.name) item.name = 'Food Item';
-      if (!item.nutrition) item.nutrition = {};
-      item.nutrition.calories = Number(item.nutrition.calories) || 0;
-      item.nutrition.protein  = Number(item.nutrition.protein)  || 0;
-      item.nutrition.carbs    = Number(item.nutrition.carbs)    || 0;
-      item.nutrition.fats     = Number(item.nutrition.fats)     || 0;
-      item.nutrition.fiber    = Number(item.nutrition.fiber)    || 0;
+      // Keeps flat search keys (iron, calcium, potassium, vitaminC, cholesterol...) by mapping them into vitamins
+      item.nutrition = normalizeItemNutrition(item.nutrition);
     });
 
     // Sanitize metadata
@@ -557,7 +580,8 @@ exports.logMeal = async (req, res) => {
       fiber: 0,
       sugar: 0,
       sodium: 0,
-      saturatedFat: 0
+      saturatedFat: 0,
+      cholesterol: 0
     };
 
     foodItems.forEach(item => {
@@ -570,15 +594,21 @@ exports.logMeal = async (req, res) => {
         totalNutrition.sugar += Number(item.nutrition.sugar) || 0;
         totalNutrition.sodium += Number(item.nutrition.sodium) || 0;
         totalNutrition.saturatedFat += Number(item.nutrition.saturatedFat) || 0;
+        totalNutrition.cholesterol += Number(item.nutrition.cholesterol) || 0;
       }
     });
 
-    // Extract vitamins and minerals from micronutrients array into totalNutrition
-    // This ensures they are tracked in the summary and dashboard correctly
+    // Start from the per-item vitamins/minerals (e.g. food-DB search items), then ADD whatever the
+    // micronutrients[] array (AI scan) contributes below, so neither source overwrites the other.
     totalNutrition.vitamins = {
       vitaminA: 0, vitaminC: 0, vitaminD: 0, vitaminB12: 0, iron: 0, calcium: 0,
       potassium: 0, magnesium: 0, omega3: 0
     };
+    foodItems.forEach(item => {
+      VITAMIN_KEYS.forEach(k => {
+        totalNutrition.vitamins[k] += Number(item.nutrition?.vitamins?.[k]) || 0;
+      });
+    });
 
     sanitizedMicronutrients.forEach(m => {
       const name = (m.name || '').toLowerCase();
@@ -657,7 +687,9 @@ exports.logMeal = async (req, res) => {
     }
 
     // Update daily summary
-    await updateDailySummary(req.user._id, foodLog.timestamp);
+    const daySummary = await updateDailySummary(req.user._id, foodLog.timestamp);
+    // Health-profile check on what was eaten + the day so far (never fails the log).
+    const guardPromise = guardLoggedMeal(req.user, foodLog, daySummary);
 
     // Log activity
     await logActivity(req.user._id, 'LOG_MEAL', 'nutrition', { 
@@ -673,10 +705,15 @@ exports.logMeal = async (req, res) => {
       return null;
     });
 
+    const guard = await guardPromise;
+
     res.json({
       success: true,
       foodLog,
       gamification: gamificationResult,
+      // Additive: coach != null -> open the coach with coach.text.
+      profileAlerts: guard.alerts,
+      coach: guard.coach,
       message: 'Meal logged successfully'
     });
   } catch (error) {
@@ -818,14 +855,22 @@ exports.updateFoodLog = async (req, res) => {
 };
 
 // Delete food log
+// Delete one meal log and refresh the day's summary (8 Dec). Shared by
+// DELETE /api/nutrition/logs/:id and the coach's "undo".
+// -> the deleted log, or null when not this user's.
+async function deleteFoodLogInternal(userId, id) {
+  const foodLog = await FoodLog.findOneAndDelete({ _id: id, userId });
+  if (!foodLog) return null;
+  await updateDailySummary(userId, foodLog.timestamp);
+  return foodLog;
+}
+exports.deleteFoodLogInternal = deleteFoodLogInternal;
+
 exports.deleteFoodLog = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const foodLog = await FoodLog.findOneAndDelete({
-      _id: id,
-      userId: req.user._id
-    });
+    const foodLog = await deleteFoodLogInternal(req.user._id, id);
 
     if (!foodLog) {
       return res.status(404).json({
@@ -833,9 +878,6 @@ exports.deleteFoodLog = async (req, res) => {
         message: 'Food log not found'
       });
     }
-
-    // Update daily summary
-    await updateDailySummary(req.user._id, foodLog.timestamp);
 
     res.json({
       success: true,
@@ -858,21 +900,29 @@ exports.deleteFoodLog = async (req, res) => {
 // real save-path uses (calculateBMR/TDEE/CalorieTarget/Macros/Progress, and
 // the static checkRequestedRate helper) are reused verbatim — no formula is
 // re-implemented here, so this can never silently drift from the real thing.
-// Names the timeframe the pace was measured over. A goal sent without a
-// readable targetWeeks/targetDate is measured over a 12-week default, and
-// saying so is what makes that visible instead of a puzzling cap.
-const paceWarning = (rateCheck) => {
-  const over = rateCheck.timeframeReceived
-    ? `over ${rateCheck.weeksUsed} weeks`
-    : `over ${rateCheck.weeksUsed} weeks, assumed because no timeframe was received`;
-  return `Your requested pace (${Math.abs(rateCheck.requestedWeeklyRate)} kg/week ${over}) exceeds the safe maximum (${rateCheck.maxRate} kg/week) for this goal. We'll use the safe pace instead — resubmit with acknowledgeUnsafe: true to confirm and proceed.`;
-};
+// Pace consent message (names the timeframe the pace was measured over, incl.
+// the 12-week default) + fields: shared with the health profile goal write.
+const { paceWarning, paceDetails } = require('../modules/health-profile/services/goalTargets');
+const { goalsInProfile } = require('../modules/health-profile/services/goalProjection');
 
-// Consent-flow fields every goal response shares.
-const paceDetails = (rateCheck) => ({
-  weeksUsed: rateCheck.weeksUsed ?? null,
-  timeframeReceived: rateCheck.timeframeReceived ?? null,
-});
+// GOALS_IN_PROFILE=true: the goal form writes HealthProfile only (one writer);
+// the HealthGoal returned is its copy. Same request / response / 422 as before.
+async function saveGoalViaProfile(req, res, message) {
+  const goalAdapter = require('../modules/health-profile/services/goalAdapter');
+  try {
+    await goalAdapter.saveGoalForm(req.user._id, req.body || {});
+  } catch (err) {
+    if (err.status === 422) return res.status(422).json({ success: false, ...err.details });
+    if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
+    throw err;
+  }
+  const healthGoal = await goalAdapter.activeHealthGoal(req.user._id);
+  if (!healthGoal) {
+    return res.status(400).json({ success: false, message: 'Please make sure weight, height, age and gender are filled in correctly before saving your goal.' });
+  }
+  const goalGuard = await require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkGoal(req.user, healthGoal);
+  return res.json({ success: true, healthGoal, profileAlerts: goalGuard.alerts, coach: goalGuard.coach, message });
+}
 
 exports.previewGoal = async (req, res) => {
   try {
@@ -928,101 +978,14 @@ exports.previewGoal = async (req, res) => {
 };
 
 // Set health goal
+// One writer (goals step 7): the goal goes to HealthProfile through goalAdapter;
+// HealthGoal is its copy (weight history stays there).
 exports.setHealthGoal = async (req, res) => {
   try {
-    // Explicitly cast to numbers to prevent NaN crashes
-    const sanitizedData = {
-      ...req.body,
-      currentWeight: Number(req.body.currentWeight) || 0,
-      targetWeight: Number(req.body.targetWeight) || 0,
-      height: Number(req.body.height) || 0,
-      age: Number(req.body.age) || 0,
-      gender: req.body.gender || 'male',
-      userId: req.user._id,
-      targetDate: HealthGoal.resolveTargetDate({ targetDate: req.body.targetDate, targetWeeks: req.body.targetWeeks }),
-      // Resubmitting the full goal form always reverts to the formula — a stale manual
-      // calorie override should not silently persist once weight/goal/timeframe change.
-      calorieSource: 'auto',
-      manualCalorieTarget: undefined
-    };
-
-    // Warn before saving an unrealistic timeframe instead of silently capping
-    // it — the calorie math still caps it regardless (see calculateCalorieTarget),
-    // this only decides whether the user gets told about it up front.
-    // Same pace rule as the calorie target: no date -> the user's saved pace.
-    const savedPace = (await withTimeout(HealthGoal.findOne({ userId: req.user._id }).select('weeklyGoal').lean()))?.weeklyGoal;
-    const rateCheck = HealthGoal.checkRequestedRate({
-      goalType: sanitizedData.goalType,
-      currentWeight: sanitizedData.currentWeight,
-      targetWeight: sanitizedData.targetWeight,
-      targetDate: sanitizedData.targetDate,
-      weeklyGoal: Number(req.body.weeklyGoal) || savedPace,
-    });
-    if (rateCheck.isUnsafe && req.body.acknowledgeUnsafe !== true) {
-      return res.status(422).json({
-        success: false,
-        requiresConsent: true,
-        warningMessage: paceWarning(rateCheck),
-        ...paceDetails(rateCheck),
-      });
-    }
-
-    let healthGoal = await withTimeout(HealthGoal.findOne({ userId: req.user._id }));
-
-    if (healthGoal) {
-      Object.assign(healthGoal, sanitizedData);
-    } else {
-      healthGoal = new HealthGoal(sanitizedData);
-    }
-
-    // Safety: Trigger recalculations and check for NaNs before save
-    if (isNaN(healthGoal.currentWeight)) healthGoal.currentWeight = 70;
-    if (isNaN(healthGoal.targetWeight)) healthGoal.targetWeight = 70;
-    if (isNaN(healthGoal.height)) healthGoal.height = 170;
-    if (isNaN(healthGoal.age)) healthGoal.age = 25;
-
-    await healthGoal.save({ maxTimeMS: 30000 });
-    
-    // HealthGoal is the only stored goal (User.nutritionGoal removed 26 Nov).
-    // Age / height / weight / target weight go to HealthProfile (mirrored to User.profile).
-    await profileSync.writeWithUser(req.user._id, healthGoalProfileFacts(healthGoal), {}, { source: 'manual' });
-
-    // Invalidate server-side dashboard cache and the 15-min cached active goal used by
-    // updateDailySummary — without this, today's calorie target could stay stale for up to 15 min.
-    cache.delete(`dashboard:${req.user._id}`);
-    cache.delete(`health_goal:${req.user._id}`);
-
-    res.json({
-      success: true,
-      healthGoal,
-      message: 'Health goal set successfully'
-    });
+    return await saveGoalViaProfile(req, res, 'Health goal set successfully');
   } catch (error) {
-    console.error('SET_HEALTH_GOAL_CRITICAL:', error);
-    
-    // EMERGENCY LOG TO FILE for diagnostics
-    try {
-      const fs = require('fs');
-      const path = require('path');
-      const logEntry = `\n[${new Date().toISOString()}] SET_HEALTH_GOAL_ERROR: ${error.message}\nStack: ${error.stack}\nBody: ${JSON.stringify(req.body)}\n`;
-      fs.appendFileSync(path.join(__dirname, '../error.log'), logEntry);
-    } catch (e) {
-      console.error('Failed to write to log file:', e.message);
-    }
-
-    // Check if it's a Mongoose validation error
-    if (error.name === 'ValidationError') {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid goal data provided: ' + Object.values(error.errors).map(e => e.message).join(', ')
-      });
-    }
-
-    res.status(error.status || 500).json({
-      success: false,
-      message: error.message || 'Failed to set health goal',
-      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
-    });
+    console.error('Set health goal error:', error);
+    res.status(500).json({ success: false, message: 'Failed to set health goal', error: error.message });
   }
 };
 
@@ -1030,17 +993,28 @@ exports.setHealthGoal = async (req, res) => {
 exports.getHealthGoal = async (req, res) => {
   try {
     // HealthGoal is the only stored goal (User.nutritionGoal was removed 26 Nov).
-    const healthGoal = await withTimeout(
+    const stored = await withTimeout(
       HealthGoal.findOne({ userId: req.user._id, isActive: true }).sort({ createdAt: -1 })
     );
+    // GOALS_IN_PROFILE=true: the goal's values and numbers from HealthProfile;
+    // the stored goal only lends its weight history.
+    let healthGoal = stored;
+    const reader = require('../modules/health-profile/services/goalReader');
+    if (reader.goalsInProfile()) {
+      const fromProfile = reader.goalDocFromProfile(await reader.loadGoalProfile(req.user._id).catch(() => null), stored);
+      if (fromProfile) healthGoal = fromProfile;
+    }
 
     if (healthGoal) {
       const { getExerciseGuidance } = require('../services/exerciseGuidanceService');
-      const userProfession = await User.findById(req.user._id).select('profile.profession').lean();
+      const userProfession = await User.findById(req.user._id).select('profile.profession').lean().then(withProfile);
       return res.json({
         success: true,
         healthGoal,
-        exerciseGuidance: getExerciseGuidance(healthGoal.age, healthGoal.goalType, userProfession?.profile?.profession || null),
+        exerciseGuidance: (await require('../modules/health-profile/services/goalReader').loadExerciseTargets(req.user._id))
+          || getExerciseGuidance(healthGoal.age, healthGoal.goalType, userProfession?.profile?.profession || null),
+        // Exercise precautions from the health profile (additive field).
+        precautions: await require('../modules/health-profile/services/safetyConstraints').exercisePrecautions(req.user._id),
       });
     }
 
@@ -1083,69 +1057,10 @@ exports.getHealthGoal = async (req, res) => {
 // Update health goal (alias for setHealthGoal for PUT requests)
 exports.updateHealthGoal = async (req, res) => {
   try {
-    const goalData = {
-      ...req.body,
-      userId: req.user._id,
-      targetDate: HealthGoal.resolveTargetDate({ targetDate: req.body.targetDate, targetWeeks: req.body.targetWeeks }),
-      // Same as setHealthGoal — resubmitting the goal form clears any manual calorie override.
-      calorieSource: 'auto',
-      manualCalorieTarget: undefined
-    };
-
-    const savedPace = (await withTimeout(HealthGoal.findOne({ userId: req.user._id }).select('weeklyGoal').lean()))?.weeklyGoal;
-    const rateCheck = HealthGoal.checkRequestedRate({
-      goalType: goalData.goalType,
-      currentWeight: Number(goalData.currentWeight),
-      targetWeight: Number(goalData.targetWeight),
-      targetDate: goalData.targetDate,
-      weeklyGoal: Number(req.body.weeklyGoal) || savedPace,
-    });
-    if (rateCheck.isUnsafe && req.body.acknowledgeUnsafe !== true) {
-      return res.status(422).json({
-        success: false,
-        requiresConsent: true,
-        warningMessage: paceWarning(rateCheck),
-        ...paceDetails(rateCheck),
-      });
-    }
-
-    let healthGoal = await withTimeout(HealthGoal.findOne({ userId: req.user._id }));
-
-    if (healthGoal) {
-      Object.assign(healthGoal, goalData);
-    } else {
-      healthGoal = new HealthGoal(goalData);
-    }
-
-    await healthGoal.save({ maxTimeMS: 30000 });
-
-    // HealthGoal is the only stored goal; profile facts go to HealthProfile.
-    await profileSync.writeWithUser(req.user._id, healthGoalProfileFacts(healthGoal), {}, { source: 'manual' });
-
-    // Invalidate server-side dashboard cache and the 15-min cached active goal used by
-    // updateDailySummary — without this, today's calorie target could stay stale for up to 15 min.
-    cache.delete(`dashboard:${req.user._id}`);
-    cache.delete(`health_goal:${req.user._id}`);
-
-    res.json({
-      success: true,
-      healthGoal,
-      message: 'Health goal updated successfully'
-    });
+    return await saveGoalViaProfile(req, res, 'Health goal updated successfully');
   } catch (error) {
     console.error('Update health goal error:', error);
-    if (error.name === 'ValidationError' || error.name === 'CastError') {
-      return res.status(400).json({
-        success: false,
-        message: 'Please make sure weight, height, age and gender are filled in correctly before saving your goal.',
-        error: error.message
-      });
-    }
-    res.status(500).json({
-      success: false,
-      message: 'Failed to update health goal',
-      error: error.message
-    });
+    res.status(500).json({ success: false, message: 'Failed to update health goal', error: error.message });
   }
 };
 
@@ -1210,25 +1125,10 @@ exports.setCalorieOverride = async (req, res) => {
       });
     }
 
-    healthGoal.calorieSource = 'manual';
-    healthGoal.manualCalorieTarget = value;
-    healthGoal.unsafeOverrideAcknowledged = belowFloor || exceedsRateCap;
-    await healthGoal.save({ maxTimeMS: 30000 });
-
-    // targetWeight is also HealthProfile goals.targetWeightKg, so it goes
-    // through the bridge too (no-op when unchanged).
-    await profileSync.writeWithUser(req.user._id, {
-      goals: { targetWeightKg: profileSync.positiveNumber(healthGoal.targetWeight) },
-    }, {}, { source: 'manual' });
-
-    cache.delete(`dashboard:${req.user._id}`);
-    cache.delete(`health_goal:${req.user._id}`);
-
-    res.json({
-      success: true,
-      healthGoal,
-      message: 'Calorie goal updated'
-    });
+    // One writer (goals step 7): the typed calories go to HealthProfile; the goal is its copy.
+    const goalAdapter = require('../modules/health-profile/services/goalAdapter');
+    await goalAdapter.setManualCalories(req.user._id, value);
+    return res.json({ success: true, healthGoal: await goalAdapter.activeHealthGoal(req.user._id), message: 'Calorie goal updated' });
   } catch (error) {
     console.error('Set calorie override error:', error);
     res.status(500).json({
@@ -1290,13 +1190,16 @@ exports.logWeight = async (req, res) => {
 // touch the existing HealthGoal weight/calorie flow.
 exports.getLifestyleGoals = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id).select('profile.lifestyle profile.age').lean();
-    const lifestyle = user?.profile?.lifestyle || {};
+    const user = await User.findById(req.user._id).select('profile.lifestyle profile.age').lean().then(withProfile);
+    const water = await require('../modules/health-profile/services/goalReader').loadWaterTargets(req.user._id);
     res.json({
       success: true,
       stepGoal: getStepGoal(user).goalSteps,
       sleepGoalHours: getSleepGoal(user).goalHours,
-      waterGoalMl: lifestyle.waterGoalMl || 2000,
+      // HealthProfile (waterTargets): own goal, else the recommendation; null = doctor's fluid limit.
+      waterGoalMl: water ? water.goalMl : (user?.profile?.lifestyle?.waterGoalMl || 2000),
+      waterGoalSource: water ? water.source : 'default',
+      waterNotes: water ? water.notes : [],
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -1331,10 +1234,9 @@ exports.setLifestyleGoals = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Provide at least one of stepGoal, sleepGoalHours, waterGoalMl' });
     }
 
-    await User.findByIdAndUpdate(req.user._id, { $set: update });
-    cache.delete(`dashboard:${req.user._id}`);
-
-    res.json({ success: true, ...update });
+    // One writer (goals step 7): daily goals live in HealthProfile.goals; User keeps a copy for its readers.
+    await require('../modules/health-profile/services/goalAdapter').setDailyGoals(req.user._id, { stepGoal, sleepGoalHours, waterGoalMl });
+    return res.json({ success: true, ...update });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -1590,8 +1492,8 @@ async function computeNutritionScorePeriod(userId, range, { startDate: customSta
   }
 
   const [user, healthGoal, summaries] = await Promise.all([
-    User.findById(userId).select('profile.age profile.gender profile.weight').lean(),
-    HealthGoal.findOne({ userId, isActive: true }).select('goalType currentWeight').lean(),
+    User.findById(userId).select('profile.age profile.gender profile.weight').lean().then(withProfile),
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'goalType currentWeight' }),
     NutritionSummary.find({
       userId,
       date: { $gte: matchStart, $lte: matchEnd },
@@ -1665,7 +1567,7 @@ async function getNutritionScoreRange(req, res) {
   end.setUTCHours(0, 0, 0, 0);
 
   const [user, summaries] = await Promise.all([
-    User.findById(req.user._id).select('profile.age profile.gender').lean(),
+    User.findById(req.user._id).select('profile.age profile.gender').lean().then(withProfile),
     NutritionSummary.find({
       userId: req.user._id,
       date: { $gte: start, $lte: end }
@@ -1772,8 +1674,8 @@ exports.getNutritionScore = async (req, res) => {
     }
 
     const [user, healthGoal] = await Promise.all([
-      User.findById(req.user._id).select('profile.age profile.gender profile.weight').lean(),
-      HealthGoal.findOne({ userId: req.user._id, isActive: true }).select('goalType currentWeight').lean(),
+      User.findById(req.user._id).select('profile.age profile.gender profile.weight').lean().then(withProfile),
+      require('../modules/health-profile/services/goalReader').loadActiveGoal(req.user._id, { select: 'goalType currentWeight' }),
     ]);
     const profile = {
       age: user?.profile?.age,
@@ -1975,7 +1877,7 @@ exports.getActivityWeek = async (req, res) => {
 // Get meal recommendations
 exports.getRecommendations = async (req, res) => {
   try {
-    const healthGoal = await HealthGoal.findOne({ userId: req.user._id });
+    const healthGoal = await require('../modules/health-profile/services/goalReader').loadActiveGoal(req.user._id); // profile with GOALS_IN_PROFILE on (step 6)
 
     if (!healthGoal) {
       return res.status(404).json({
@@ -2051,7 +1953,7 @@ async function updateDailySummary(userId, date) {
         const goalCacheKey = `health_goal:${userId}`;
         const cached = await cache.get(goalCacheKey);
         if (cached) return cached;
-        const goal = await HealthGoal.findOne({ userId, isActive: true }).sort({ createdAt: -1 }).lean();
+        const goal = await require('../modules/health-profile/services/goalReader').loadActiveGoal(userId);
         if (goal) await cache.set(goalCacheKey, goal, 15 * 60);
         return goal;
       })(),
@@ -2456,10 +2358,19 @@ exports.quickFoodCheck = async (req, res) => {
       await foodCheck.save();
     }
 
+    // Health-profile check before eating (allergy / diet / medicine-food), every tier.
+    const scanGuard = await require('../modules/health-profile/services/activityGuard/guardService').getActivityGuard().checkMeal(req.user, {
+      dishes: (foodCheck.dishes && foodCheck.dishes.length ? foodCheck.dishes : [{ name: foodCheck.foodName }])
+        .map((d) => ({ name: d.name, ingredients: (d.ingredients || []).map((g) => g?.name || g), allergens: d.allergens })),
+      totals: { sugar: nutrition?.sugar, sodium: nutrition?.sodium, protein: nutrition?.protein, fat: nutrition?.fats },
+    }, { mode: 'precheck' });
+
     if (analysisTier === 'basic') {
       return res.json({
         success: true,
         analysisTier,
+        profileAlerts: scanGuard.alerts,
+        coach: scanGuard.coach,
         data: {
           _id: foodCheck._id,
           analysisTier,
@@ -2480,6 +2391,8 @@ exports.quickFoodCheck = async (req, res) => {
     res.json({
       success: true,
       data: normalizeAnalysisResult(foodCheck),
+      profileAlerts: scanGuard.alerts,
+      coach: scanGuard.coach,
       isCached: false,
       message: 'Analysis complete and cached'
     });
@@ -2518,7 +2431,7 @@ exports.getHealthyAlternatives = async (req, res) => {
     }
 
     // Get user's preferences
-    const healthGoal = await HealthGoal.findOne({ userId: req.user._id });
+    const healthGoal = await require('../modules/health-profile/services/goalReader').loadActiveGoal(req.user._id); // profile with GOALS_IN_PROFILE on (step 6)
     const User = require('../models/User');
     const user = await User.findById(req.user._id);
 

@@ -10,6 +10,7 @@ const { getStepGoal } = require('../utils/stepGoal');
 const { buildActivityInsight, activityBreakdown } = require('./activityScoreInsightService');
 const { mergeDeviceRows } = require('../utils/wearableMerge');
 const { strengthGoalPerDay } = require('./activityScoreFormula');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_SPAN_DAYS = 365 * 5;
@@ -128,8 +129,9 @@ async function getActivityAnalytics(userId, range = 'daily', options = {}) {
     DailyHealthScore.find({ userId, date: { $gte: startStr, $lte: endStr } }).select('date components.activity').lean(),
     ExerciseLog.find({ userId, timestamp: { $gte: exerciseLogWindowStart, $lte: dateMatch.$lte || new Date() } })
       .select('duration category caloriesBurned timestamp').lean(),
-    User.findById(userId).select('profile.age profile.lifestyle.stepGoal').lean(),
-    HealthGoal.findOne({ userId, isActive: true }).select('age goalType').lean(),
+    User.findById(userId).select('profile.age profile.lifestyle.stepGoal').lean().then(withProfile),
+    // From HealthProfile with GOALS_IN_PROFILE on (plan step 6), else the stored goal.
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'age goalType' }),
   ]);
 
   const hasWearableConnected = devices.some(w => w.isConnected);
@@ -138,7 +140,9 @@ async function getActivityAnalytics(userId, range = 'daily', options = {}) {
   // exerciseGuidanceService.js), fetched ONCE for the whole request. These
   // don't vary day-to-day for a given user, so every day/period in the
   // response shares the same goals block instead of recomputing it per day.
-  const guidance = getExerciseGuidance(healthGoal?.age ?? user?.profile?.age, healthGoal?.goalType ?? null);
+  // HealthProfile targets (exerciseTargets); the formula only for a profile without an age.
+  const guidance = (await require('../modules/health-profile/services/goalReader').loadExerciseTargets(userId))
+    || getExerciseGuidance(healthGoal?.age ?? user?.profile?.age, healthGoal?.goalType ?? null);
   const dailyCardioTarget = Math.round((guidance.cardioMinutesPerWeek / 7) * 10) / 10;
   // Grouped the same way as each day's `breakdown`: cardio (either target
   // is enough) and strength (minutes per day).

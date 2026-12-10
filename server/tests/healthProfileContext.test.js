@@ -115,6 +115,7 @@ function fakeModels({ user, healthProfile = null, hasActivePlan = false, syncGoa
     const regenerated = [];
     const deleted = [];
     const goalSyncs = [];
+    const foodSyncs = [];
     const query = (value) => ({ select: () => ({ lean: async () => value }) });
     const deps = {
         User: {
@@ -123,6 +124,7 @@ function fakeModels({ user, healthProfile = null, hasActivePlan = false, syncGoa
         },
         HealthProfile: { findOne: () => query(healthProfile) },
         PersonalizedDietPlan: { exists: async () => hasActivePlan },
+        syncFoodPreferences: async (userId, legacy) => { foodSyncs.push(legacy); },
         syncGoal: syncGoal || (async (userId, opts) => { goalSyncs.push({ userId, ...opts }); return null; }),
         reconcileFoodPreferences: (diet, prefs) => ({ prefs: { ...prefs, likes: [] }, dropped: diet === 'jain' ? [] : ['Jain'] }),
         normalizeDietaryPreference: (d) => d || null,
@@ -130,49 +132,19 @@ function fakeModels({ user, healthProfile = null, hasActivePlan = false, syncGoa
         cache: { delete: async (k) => { deleted.push(k); } },
         logger: { error: () => {} },
     };
-    return { deps, updates, regenerated, deleted, goalSyncs };
+    return { deps, updates, regenerated, deleted, goalSyncs, foodSyncs };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-// 26 Nov: HealthGoal is the only stored goal; side effects recalculate it
-// through healthGoalService.syncGoal and never write User.nutritionGoal.
-test('side effects: body + goals change -> BMI, goal re-synced with the profile and HealthProfile target weight; no nutritionGoal writes', async () => {
-    const profile = { height: 175, weight: 74, age: 31, gender: 'male' };
-    const { deps, updates, deleted, goalSyncs } = fakeModels({
-        user: { profile },
-        healthProfile: { goals: { targetWeightKg: 68 } },
-    });
-    await createProfileSideEffects(deps).afterProfileChange(USER, ['body', 'goals']);
-
-    assert.equal(updates.length, 1);
-    assert.deepEqual(updates[0], { $set: { 'healthMetrics.bmi': 24.2 } });
-    assert.ok(!JSON.stringify(updates).includes('nutritionGoal'));
-    assert.equal(goalSyncs.length, 1);
-    assert.equal(goalSyncs[0].userId, USER);
-    assert.deepEqual(goalSyncs[0].profile, profile);
-    assert.equal(goalSyncs[0].targetWeight, 68);
-    assert.ok(deleted.includes(`dashboard:${USER}`));
-    assert.ok(deleted.includes(`health_goal:${USER}`));
-});
-
-test('side effects: body-only change re-syncs the goal without touching the target weight; conditions (diabetes) also re-sync', async () => {
-    const { deps, goalSyncs } = fakeModels({ user: { profile: { height: 175, weight: 74, age: 31, gender: 'male' } } });
-    const fx = createProfileSideEffects(deps);
-    await fx.afterProfileChange(USER, ['body']);
-    assert.equal(goalSyncs.length, 1);
-    assert.equal(goalSyncs[0].targetWeight, undefined);
-    await fx.afterProfileChange(USER, ['conditions']);
-    assert.equal(goalSyncs.length, 2);
-});
-
 test('side effects: diet change cleans Jain leftovers and regenerates an active plan off the request path', async () => {
-    const { deps, updates, regenerated } = fakeModels({
+    const { deps, regenerated, foodSyncs } = fakeModels({
         user: { profile: { dietaryPreference: 'vegan' }, foodPreferences: { likes: ['Jain thali'] } },
         hasActivePlan: true,
     });
     await createProfileSideEffects(deps).afterProfileChange(USER, ['diet']);
-    assert.deepEqual(updates[0].$set.foodPreferences.likes, []);
+    // food preferences are written through HealthProfile (26 Nov), only the cleaned lists
+    assert.deepEqual(foodSyncs[0].foodPreferences.likes, []);
     assert.deepEqual(regenerated, []); // not yet: scheduled
     await tick();
     assert.deepEqual(regenerated, [USER]);
@@ -187,9 +159,29 @@ test('side effects: list-only changes do nothing; failures are logged, never thr
     const errors = [];
     const broken = fakeModels({
         user: { profile: { height: 175, weight: 74 } },
-        syncGoal: async () => { throw new Error('db down'); },
     });
+    broken.deps.User = { ...broken.deps.User, updateOne: async () => { throw new Error('db down'); } };
     broken.deps.logger = { error: (m) => errors.push(m) };
     await createProfileSideEffects(broken.deps).afterProfileChange(USER, ['body']);
     assert.match(errors[0], /nutrition.*db down/);
+});
+
+// Goals step 7a: always so (the switch is gone).
+test('side effects: BMI updated, the goal is NOT re-synced here (it is a copy of the profile), caches cleared', async () => {
+    const { deps, updates, goalSyncs, deleted } = fakeModels({ user: { profile: { height: 175, weight: 74, age: 31, gender: 'male' } } });
+    await createProfileSideEffects(deps).afterProfileChange(USER, ['body', 'goals']);
+    assert.deepEqual(updates[0], { $set: { 'healthMetrics.bmi': 24.2 } });
+    assert.equal(goalSyncs.length, 0);
+    assert.ok(deleted.includes(`dashboard:${USER}`) && deleted.includes(`health_goal:${USER}`));
+});
+
+test('7 Dec: chat context carries home BP / sugar findings; stale ones are left out', () => {
+    const recent = new Date(NOW.getTime() - 2 * 86400000);
+    const ctx = buildContext({ vitalFindings: { bp: { status: 'high', avgSystolic: 151, avgDiastolic: 95, readings: 4, lastAt: recent } } }, NOW);
+    assert.equal(ctx.vitals.length, 1);
+    assert.match(ctx.summary, /Home readings the user logged/);
+    assert.match(ctx.summary, /Home BP average 151\/95 over 4 readings \(high\)/);
+    const old = buildContext({ vitalFindings: { bp: { status: 'high', avgSystolic: 151, avgDiastolic: 95, readings: 4, lastAt: new Date(NOW.getTime() - 20 * 86400000) } } }, NOW);
+    assert.deepEqual(old.vitals, []);
+    assert.doesNotMatch(old.summary, /Home readings/);
 });

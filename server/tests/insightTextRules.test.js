@@ -138,3 +138,37 @@ test('"one" as a pronoun is allowed, "keep it steady" is not mistaken for "keep 
   const problems = findTextProblems(insight('No one sleeps perfectly every night. Keep it steady by aiming for the same bedtime tomorrow.'));
   assert.deepStrictEqual(problems, []);
 });
+
+test('5 Dec live-day rules: no "tomorrow" mid-day, workout is not the cause of low protein, no walk when steps did not sync, name the activity, call out junk', () => {
+    const { findLabelProblems } = require('../services/insightTextRules');
+    const has = (text, c, type, re) => findLabelProblems({ title: 'T', description: text }, c, type, {}).some((p) => re.test(p));
+    const nut = { dayStatus: 'day_in_progress', meals: 'three_or_more', caloriesVsGoal: 'close_to_goal', proteinVsGoal: 'about_half', foodQuality: 'mostly_healthy_some_junk', tier: 'in_progress', reason: 'workout_needs_protein' };
+    assert.ok(has('After your workout protein is low. Add dal to one of your meals tomorrow.', nut, 'nutrition', /tomorrow/));
+    assert.ok(has('Protein is low likely because your workout needs more. Swap rice for dal.', nut, 'nutrition', /not low because of the workout/));
+    assert.ok(!has('After your workout, protein matters for recovery. Swap some rice for dal at dinner.', nut, 'nutrition', /tomorrow|because of the workout/));
+    assert.ok(has('Your meals are logged and protein after your workout is low. Swap rice for dal.', { ...nut, foodQuality: 'more_junk_than_healthy' }, 'nutrition', /junk/));
+
+    const fit = { dayStatus: 'day_in_progress', stepsVsGoal: 'not_logged', workout: 'workout_logged', workoutTypes: ['running', 'yoga'], tier: 'in_progress', reason: 'workout_counted' };
+    assert.ok(has('Your workout counted. Try a short walk after lunch.', fit, 'fitness', /do not suggest a walk/));
+    assert.ok(has('Your workout counted and steps have not synced. Keep your phone with you.', fit, 'fitness', /name the activity/));
+    assert.deepEqual(findLabelProblems({ title: 'Run and yoga done', description: 'Your run and yoga session count as a solid workout, and steps have not synced yet. Keep your phone with you so your next walk counts.' }, fit, 'fitness', {}), []);
+    // sleep cards may still talk about tonight / tomorrow
+    assert.ok(!has('Get to bed earlier tonight so tomorrow feels better.', { dayStatus: 'day_in_progress', lastNightVsGoal: 'below' }, 'sleep', /tomorrow/));
+});
+
+test('5 Dec: one samosa (some junk) must be named on the nutrition card; overall credits a logged workout; "log a walk" counts as walk advice', () => {
+    const { findLabelProblems } = require('../services/insightTextRules');
+    const has = (text, c, type, re) => findLabelProblems({ title: 'T', description: text }, c, type, {}).some((p) => re.test(p));
+    const nut = { dayStatus: 'day_in_progress', meals: 'three_or_more', caloriesVsGoal: 'about_half', proteinVsGoal: 'on_track', foodQuality: 'mostly_healthy_some_junk', tier: 'in_progress', reason: 'none' };
+    assert.ok(has('Your meals look balanced. Try dal at dinner.', nut, 'nutrition', /fried or junk/));
+    assert.ok(!has('Your meals look balanced apart from the samosa. Try roasted chana instead of fried snacks.', nut, 'nutrition', /fried or junk/));
+    const ov = { dayStatus: 'day_in_progress', workout: 'workout_logged', stepsVsGoal: 'not_logged', meals: 'two_meals', tier: 'in_progress' };
+    assert.ok(has('Sleep was short and meals are light. Log your next meal.', ov, 'overall', /credit it/));
+    assert.ok(has('Your workout is done. Log a walk this afternoon.', ov, 'overall', /do not suggest a walk/));
+});
+
+test('5 Dec: "fit a short walk in" counts as walk advice when steps did not sync after a workout', () => {
+    const { findLabelProblems } = require('../services/insightTextRules');
+    const c = { dayStatus: 'day_in_progress', workout: 'workout_logged', stepsVsGoal: 'not_logged', tier: 'in_progress' };
+    assert.ok(findLabelProblems({ title: 'T', description: 'Your workout counted. Fit a short walk in after your meal.' }, c, 'overall', {}).some((p) => /do not suggest a walk/.test(p)));
+});

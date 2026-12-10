@@ -79,6 +79,7 @@ function createHealthProfileController({
     repo = require('../services/profileRepo').mongoRepo,
     sideEffects = require('../services/profileSideEffects').createProfileSideEffects(),
     completeness = require('../services/completeness').computeCompleteness,
+    completenessSummary = require('../services/completeness').completenessSummary,
     logger = console,
 } = {}) {
     const { toView } = require('../services/profileContextService');
@@ -89,8 +90,9 @@ function createHealthProfileController({
         try {
             await fn(req, res);
         } catch (err) {
-            if ([400, 404, 409].includes(err.status)) {
-                return res.status(err.status).json({ success: false, code: err.code, message: err.message });
+            if ([400, 404, 409, 422].includes(err.status)) {
+                // 422 = weight pace consent: same fields as /api/nutrition/goals (requiresConsent, warningMessage ...).
+                return res.status(err.status).json({ success: false, code: err.code, message: err.message, ...(err.details || {}) });
             }
             logger.error(`[HealthProfile] ${req.method} ${req.originalUrl} failed for user ${req.user?._id}:`, err);
             return res.status(500).json({ success: false, message: 'Could not update your health profile. Please try again.' });
@@ -101,16 +103,17 @@ function createHealthProfileController({
     // fresh profile so the app never needs a second GET.
     async function respondWrite(req, res, result, extra = {}) {
         if (result.changed) await sideEffects.afterProfileChange(req.user._id, result.sections || []);
-        return res.json({ success: true, changed: Boolean(result.changed), ...extra, ...toView(result.profile) });
+        const view = toView(result.profile);
+        return res.json({ success: true, changed: Boolean(result.changed), ...extra, ...view, completeness: completenessSummary(view.profile) });
     }
 
-    const opts = (req) => ({ source: 'manual', expectedVersion: parseVersion(req.body) });
+    const opts = (req) => ({ source: 'manual', expectedVersion: parseVersion(req.body), acknowledgeUnsafe: req.body?.acknowledgeUnsafe === true });
 
     return {
         getProfile: handle(async (req, res) => {
             const result = await read.getProfile(req.user._id);
             if (!result) return res.status(404).json({ success: false, code: 'PROFILE_NOT_FOUND', message: 'User not found' });
-            return res.json({ success: true, ...result });
+            return res.json({ success: true, ...result, completeness: completenessSummary(result.profile) });
         }),
 
         getCompleteness: handle(async (req, res) => {

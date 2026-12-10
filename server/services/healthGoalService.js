@@ -68,6 +68,18 @@ async function legacyNutritionGoal(userId) {
 const NO_GOAL = Object.freeze({ goal: 'general_health', autoCalculated: true });
 
 async function getNutritionGoal(userId) {
+    // GOALS_IN_PROFILE=true: built from HealthProfile targets (the only place the
+    // goal is written). No targets yet -> the goal copy / old fallbacks below.
+    const reader = require('../modules/health-profile/services/goalReader');
+    if (reader.goalsInProfile()) {
+        try {
+            const hp = await reader.loadGoalProfile(userId);
+            const fromProfile = reader.goalFromProfile(hp);
+            if (fromProfile) return HealthGoal.toNutritionGoal({ ...fromProfile, updatedAt: hp.targets.computedAt });
+        } catch (err) {
+            console.warn(`[HealthGoal] profile goal read failed for user ${userId}, using the goal copy: ${err.message}`);
+        }
+    }
     const goal = await getActiveGoal(userId);
     if (goal) return HealthGoal.toNutritionGoal(goal);
     return (await legacyNutritionGoal(userId)) || { ...NO_GOAL };
@@ -105,7 +117,8 @@ async function syncGoal(userId, { profile, input = null, targetWeight, create, s
     if (!profile) {
         let q = User.findById(userId).select('profile');
         if (session) q = q.session(session);
-        profile = (await q.lean())?.profile || {};
+        // Health facts from HealthProfile (the only source).
+        profile = (await q.lean().then((u) => require('../modules/health-profile/services/profileReadService').withProfile(u)))?.profile || {};
     }
     const body = bodyFrom(profile);
     if (!body.age || !body.gender || !body.height || !body.currentWeight) return null;

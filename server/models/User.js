@@ -24,6 +24,11 @@ const userSchema = new mongoose.Schema({
   emailVerificationCode: String,
   emailVerificationExpire: Date,
   isPhoneVerified: { type: Boolean, default: false },
+  // true once the user finishes the onboarding profile steps. Set by the app
+  // via PUT /api/auth/profile { onboardingCompleted: true }; never set back to
+  // false. Phone verification is NOT part of it. Existing users were backfilled
+  // by scripts/backfillOnboardingCompleted.js (filled profile -> true).
+  isOnboardingCompleted: { type: Boolean, default: false },
   profilePicture: { type: String }, // Cloudinary URL
   resetPasswordCode: String,
   resetPasswordExpire: Date,
@@ -398,5 +403,9 @@ userSchema.post(
     if (id) userCache.invalidate(id);
   }
 );
+
+// Health facts in `profile` come from HealthProfile on every read, and are not
+// written here when HEALTH_PROFILE_ONLY=true (modules/health-profile/services/userProfilePlugin).
+userSchema.plugin(require('../modules/health-profile/services/userProfilePlugin').userProfilePlugin);
 
 module.exports = mongoose.model('User', userSchema);

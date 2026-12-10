@@ -8,6 +8,7 @@ const path = require('path');
 
 const { buildUserHealthProfile, getMealWarnings, allergensInText } = require('../services/foodDb/mealWarnings');
 const { DEFAULT_WARNING_CONFIG, deepMerge } = require('../services/foodDb/warningConfig');
+const { foodFacts, checkMeal } = require('../modules/health-profile/services/activityGuard/foodRules');
 
 // Per-100 g values, so `grams: 100` means "these exact amounts".
 function food(name, per100 = {}, extra = {}) {
@@ -55,39 +56,21 @@ test('no conditions, allergies or diet on file → no warnings', () => {
 });
 
 // ── allergies, avoid list, diet ─────────────────────────────────────────────
-test('allergy: always shown; "Contains" from a recipe, "May contain" from the name only', () => {
+test('allergy, foods to avoid and diet are NOT meal warnings: foodRules (profileAlerts) owns them', () => {
   const raita = food('Cucumber Raita', {}, { allergens: ['milk'], ingredients: [{ name: 'Curd' }] });
-  const kulfi = food('Kulfi', {}, { allergens: ['milk'] });
-  assert.deepEqual(warn({ profile: { allergies: ['Dairy'] } }, one(raita)),
-    ['Contains dairy (Cucumber Raita) — you listed a dairy allergy.']);
-  assert.deepEqual(warn({ foodPreferences: { dietaryRestrictions: ['lactose intolerance'] } }, one(kulfi)),
-    ['May contain dairy (Kulfi) — you listed "lactose intolerance".']);
-});
-
-test('foods to avoid and free-text allergies match dish names, aliases and ingredients (spelling-folded)', () => {
-  const bharta = food('Baingan Bharta', {}, { aliases: ['brinjal bharta'] });
-  assert.deepEqual(warn({ foodPreferences: { foodsToAvoid: ['Brinjal'] } }, one(bharta)),
-    ['You marked "Brinjal" as a food to avoid — found in Baingan Bharta.']);
-  const pulao = food('Veg Pulao', {}, { ingredients: [{ name: 'Green peas' }] });
-  assert.deepEqual(warn({ profile: { allergies: ['green peas'] } }, one(pulao)),
-    ['You noted "green peas" — Veg Pulao contains it.']);
-  assert.deepEqual(warn({ foodPreferences: { dietaryDont: ['no onion'] } },
-    one(food('Dal Tadka', {}, { tags: ['contains_onion_garlic'] }))),
-  ['You marked "onion" as a food to avoid — found in Dal Tadka.']);
-});
-
-test('diet clashes', () => {
   const chicken = food('Chicken Curry', {}, { classification: { dietType: 'non_vegetarian' } });
-  const omelette = food('Omelette', {}, { classification: { dietType: 'eggetarian' } });
-  const dal = food('Dal Tadka', {}, { classification: { dietType: 'vegetarian' }, tags: ['contains_onion_garlic'] });
-  assert.deepEqual(warn({ profile: { dietaryPreference: 'vegetarian' } }, one(chicken)),
-    ['Chicken Curry contains meat or fish — you follow a vegetarian diet.']);
-  assert.deepEqual(warn({ profile: { dietaryPreference: 'eggetarian' } }, one(omelette)), []);
-  assert.deepEqual(warn({ profile: { dietaryPreference: 'jain' } }, one(dal)),
-    ['Dal Tadka usually contains onion, garlic or root vegetables, which are not Jain-friendly.']);
-  assert.deepEqual(warn({ profile: { dietaryPreference: 'vegan' } }, one(dal)),
-    ['Dal Tadka may contain dairy (ghee, milk or curd) — you follow a vegan diet.']);
-  assert.deepEqual(warn({ profile: { dietaryPreference: 'non-vegetarian' } }, one(chicken)), []);
+  assert.deepEqual(warn({ profile: { allergies: ['Dairy'], dietaryPreference: 'vegetarian' }, foodPreferences: { foodsToAvoid: ['Curd'] } },
+    [{ food: raita, grams: 100 }, { food: chicken, grams: 100 }]), []);
+});
+
+test('foodRules reads the Food DB facts a scanned dish carries (allergens, diet type, tags)', () => {
+  const list = (items) => ({ state: 'present', items });
+  const hp = { allergies: list([{ allergen: 'Dairy', type: 'food' }]), diet: { preference: 'jain' } };
+  const codes = (dish) => checkMeal({ dishes: [dish] }, foodFacts(hp), { mode: 'precheck' }).map((a) => a.code);
+  assert.ok(codes({ name: 'Kulfi', allergens: ['milk'] }).includes('meal_allergy')); // name alone would not say dairy
+  assert.ok(codes({ name: 'Paneer Tikka Special', dietType: 'non_vegetarian' }).includes('meal_diet_clash')); // DB diet type wins
+  assert.ok(codes({ name: 'Dal Tadka', tags: ['contains_onion_garlic'] }).includes('meal_jain'));
+  assert.deepEqual(codes({ name: 'Plain Rice', allergens: [], dietType: 'vegan', tags: [] }), []);
 });
 
 // ── conditions ──────────────────────────────────────────────────────────────
@@ -107,12 +90,12 @@ test('sodium is one warning naming every affected condition', () => {
   assert.deepEqual(w, ['You have high blood pressure and a heart condition — this meal has ~1,200 mg sodium, about 52% of your daily limit.']);
 });
 
-test('at most 2 condition warnings, most severe first; allergy warnings are never capped', () => {
+test('at most 2 condition warnings, most severe first', () => {
   const dish = food('Fried Feast', { carbs: 200, sodium: 900, satFat: 8 }, { allergens: ['milk', 'gluten'], tags: ['deep_fried', 'spicy'], glycemicIndex: 70 });
   const w = warn({
     profile: { allergies: ['milk', 'wheat'], healthConditions: ['Diabetes', 'Hypertension', 'High Cholesterol', 'Gut Health Issues'] },
   }, one(dish));
-  assert.equal(w.filter((x) => /^May contain/.test(x)).length, 2);
+  assert.equal(w.filter((x) => /^May contain/.test(x)).length, 0); // allergies: profileAlerts
   const conditionWarnings = w.filter((x) => /^You have/.test(x));
   assert.equal(conditionWarnings.length, 2);
   assert.match(conditionWarnings[0], /diabetes — this meal has ~200 g carbs/); // 200/60 = 3.3× the limit
@@ -127,9 +110,8 @@ test('thyroid, gut health and PCOS use tags', () => {
     /PCOS — refined carbs in Jalebi can spike insulin/);
 });
 
-test('medications: warfarin + leafy greens, BP drugs + high potassium', () => {
-  assert.match(warn({ profile: { medicalHistory: { currentMedications: ['Warfarin'] } } }, one(food('Palak Paneer')))[0],
-    /^You take Warfarin — Palak Paneer is rich in vitamin K/);
+test('medications: BP drugs + high potassium here; warfarin + greens is a profileAlert', () => {
+  assert.deepEqual(warn({ profile: { medicalHistory: { currentMedications: ['Warfarin'] } } }, one(food('Palak Paneer'))), []);
   assert.match(warn({ profile: { medicalHistory: { currentMedications: ['Ramipril 5mg'] } } }, one(food('Banana Shake', { potassium: 1100 })))[0],
     /^You take Ramipril 5mg — this meal is high in potassium/);
   assert.deepEqual(warn({ profile: { medicalHistory: { currentMedications: ['Warfarin'] } } }, one(food('Jeera Rice'))), []);
@@ -158,8 +140,6 @@ test('seed: chicken biryani 600 g + raita for a diabetic, BP, dairy-allergic veg
     profile: { isDiabetic: 'yes', healthConditions: ['Hypertension'], allergies: ['Dairy'], dietaryPreference: 'vegetarian' },
   }, [{ food: F('Chicken Dum Biryani'), grams: 600 }, { food: F('Cucumber Raita'), grams: 100 }]);
   assert.deepEqual(w, [
-    'Contains dairy (Chicken Dum Biryani and Cucumber Raita) — you listed a dairy allergy.',
-    'Chicken Dum Biryani contains meat or fish — you follow a vegetarian diet.',
     'You have diabetes — this meal has ~96 g carbs, mostly from Chicken Dum Biryani. Consider a smaller portion with extra salad or protein.',
     'You have high blood pressure — this meal has ~1,220 mg sodium, about 53% of your daily limit.',
   ]);

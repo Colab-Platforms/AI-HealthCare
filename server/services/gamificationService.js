@@ -28,10 +28,6 @@ const BADGES = {
   HEALTH_HISTORIAN:  { id: 'health_historian',   name: 'Health Historian',  icon: '🗂️', desc: 'Upload 10 reports' },
   CONSISTENT:        { id: 'consistent',          name: 'Consistent',        icon: '📅', desc: 'Upload a report every month for 3 months' },
   // Score badges
-  ON_THE_RISE:       { id: 'on_the_rise',        name: 'On The Rise',       icon: '📈', desc: 'Improve health score by 10+ points' },
-  SCORE_70:          { id: 'score_70',            name: 'Score 70',          icon: '🎯', desc: 'Reach a health score of 70+' },
-  SCORE_80:          { id: 'score_80',            name: 'Score 80',          icon: '🏅', desc: 'Reach a health score of 80+' },
-  PERFECT_HEALTH:    { id: 'perfect_health',      name: 'Perfect Health',    icon: '💎', desc: 'Reach a health score of 90+' },
   // Activity badges
   WEEK_STREAK:       { id: 'week_streak',         name: '7-Day Streak',      icon: '🔥', desc: 'Log activity 7 days in a row' },
   MONTH_STREAK:      { id: 'month_streak',        name: '30-Day Streak',     icon: '⚡', desc: 'Log activity 30 days in a row' },
@@ -143,8 +139,9 @@ class GamificationService {
     if (!Array.isArray(user.gamification.badges)) user.gamification.badges = [];
 
     let modified = false;
+    const newlyAwarded = [];
     const has = (id) => user.gamification.badges.some(b => b.badgeId === id);
-    const award = (badge) => { pushBadge(user, badge); modified = true; };
+    const award = (badge) => { pushBadge(user, badge); modified = true; newlyAwarded.push(badge.id); };
 
     // ── Report badges ──────────────────────────────────────────────────────
     const reportCount = await HealthReport.countDocuments({ user: userId, status: 'completed' });
@@ -173,24 +170,11 @@ class GamificationService {
       }
     }
 
-    // ── Score badges ───────────────────────────────────────────────────────
-    const latestReport = await HealthReport.findOne({ user: userId, status: 'completed' })
+    // Score badges (Score 70 / 80 / Perfect Health / On The Rise) removed 3 Dec:
+    // reports no longer produce a score. Marker badges use own reports only.
+    const OWN = { 'owner.verdict': { $nin: ['needs_confirmation', 'family', 'other'] } };
+    const latestReport = await HealthReport.findOne({ user: userId, status: 'completed', ...OWN })
       .sort({ reportDate: -1 }).select('aiAnalysis').lean();
-    const latestScore = latestReport?.aiAnalysis?.healthScore || 0;
-
-    if (latestScore >= 70 && !has(BADGES.SCORE_70.id))       award(BADGES.SCORE_70);
-    if (latestScore >= 80 && !has(BADGES.SCORE_80.id))       award(BADGES.SCORE_80);
-    if (latestScore >= 90 && !has(BADGES.PERFECT_HEALTH.id)) award(BADGES.PERFECT_HEALTH);
-
-    // On The Rise — score improved 10+ points vs previous report
-    if (!has(BADGES.ON_THE_RISE.id) && reportCount >= 2) {
-      const twoReports = await HealthReport.find({ user: userId, status: 'completed' })
-        .sort({ reportDate: -1 }).limit(2).select('aiAnalysis').lean();
-      if (twoReports.length === 2) {
-        const diff = (twoReports[0].aiAnalysis?.healthScore || 0) - (twoReports[1].aiAnalysis?.healthScore || 0);
-        if (diff >= 10) award(BADGES.ON_THE_RISE);
-      }
-    }
 
     // All Clear — all metrics normal in latest report
     if (!has(BADGES.ALL_CLEAR.id) && latestReport) {
@@ -202,7 +186,7 @@ class GamificationService {
 
     // Metric Master — any metric went from abnormal to normal across last 2 reports
     if (!has(BADGES.METRIC_MASTER.id) && reportCount >= 2) {
-      const twoReports = await HealthReport.find({ user: userId, status: 'completed' })
+      const twoReports = await HealthReport.find({ user: userId, status: 'completed', ...OWN })
         .sort({ reportDate: -1 }).limit(2).select('aiAnalysis').lean();
       if (twoReports.length === 2) {
         const curr = twoReports[0].aiAnalysis?.metrics || {};
@@ -243,6 +227,12 @@ class GamificationService {
     if (totalPoints >= 1000 && !has(BADGES.HEALTH_LEGEND.id)) award(BADGES.HEALTH_LEGEND);
 
     if (modified) await user.save();
+
+    // Streak milestone pushes. sendOnce dedupes, so two concurrent badge checks
+    // that both award the same badge still push only once.
+    const lifecycle = require('./lifecycleNotificationService');
+    if (newlyAwarded.includes(BADGES.WEEK_STREAK.id)) await lifecycle.notifyStreakMilestone(userId, 7);
+    if (newlyAwarded.includes(BADGES.MONTH_STREAK.id)) await lifecycle.notifyStreakMilestone(userId, 30);
   }
 
   async getProfile(userId) {

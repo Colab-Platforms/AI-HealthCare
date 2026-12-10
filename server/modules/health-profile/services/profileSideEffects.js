@@ -15,18 +15,20 @@ function createProfileSideEffects({
     User = require('../../../models/User'),
     HealthProfile = require('../models/HealthProfile'),
     PersonalizedDietPlan = require('../../../models/PersonalizedDietPlan'),
-    syncGoal = (userId, opts) => require('../../../services/healthGoalService').syncGoal(userId, opts),
     reconcileFoodPreferences = require('../../../utils/dietConstraints').reconcileFoodPreferences,
     normalizeDietaryPreference = require('../../../utils/dietaryPreference').normalizeDietaryPreference,
     regenerateDietPlan = (userId) => require('../../../controllers/dietRecommendationController').generateDietAfterReport(userId),
     cache = require('../../../utils/cache'),
+    // health facts read from HealthProfile (the only source)
+    withProfile = (u) => require('./profileReadService').withProfile(u),
+    syncFoodPreferences = (userId, legacy) => require('./profileWriteService').syncFromLegacy(userId, { source: 'manual', legacy }),
     logger = console,
 } = {}) {
 
     // BMI + the active HealthGoal (the only stored goal and targets; it is
     // recalculated from the profile by services/healthGoalService).
     async function syncNutrition(userId, sections) {
-        const user = await User.findById(userId).select('profile').lean();
+        const user = await User.findById(userId).select('profile').lean().then(withProfile);
         if (!user) return;
         const p = user.profile || {};
 
@@ -35,31 +37,23 @@ function createProfileSideEffects({
             await User.updateOne({ _id: userId }, { $set: { 'healthMetrics.bmi': bmi } });
         }
 
-        // Target weight is a profile fact (goals.targetWeightKg). Keep the goal
-        // in step, or the next weight log would copy the old one back.
-        let targetWeight;
-        if (sections.includes('goals')) {
-            const hp = await HealthProfile.findOne({ user: userId }).select('goals.targetWeightKg').lean();
-            targetWeight = hp?.goals?.targetWeightKg;
-        }
-        // lifestyle changed (activity lives there) -> the goal follows the profile's activity.
-        await syncGoal(userId, { profile: p, targetWeight, syncActivity: sections.includes('lifestyle'), logger });
-        await Promise.all([
-            cache.delete(`dashboard:${userId}`),
-            cache.delete(`health_goal:${userId}`),
-        ]);
+        // The goal is a copy of the profile, already made after the write
+        // committed (goalProjection). Recalculating it here would use the
+        // goal's own inputs and could disagree (goals step 7: always so).
+        await Promise.all([cache.delete(`dashboard:${userId}`), cache.delete(`health_goal:${userId}`)]);
     }
 
     // Diet type changed: drop Jain leftovers from food preferences and rebuild
     // an active plan made for the old diet, same as updateProfile.
     async function onDietChanged(userId) {
-        const user = await User.findById(userId).select('profile.dietaryPreference foodPreferences').lean();
+        const user = await User.findById(userId).select('profile.dietaryPreference foodPreferences').lean().then(withProfile);
         const diet = normalizeDietaryPreference(user?.profile?.dietaryPreference);
         if (!diet) return;
 
         if (user.foodPreferences) {
             const { prefs, dropped } = reconcileFoodPreferences(diet, user.foodPreferences);
-            if (dropped.length) await User.updateOne({ _id: userId }, { $set: { foodPreferences: prefs } });
+            // Food preferences live in HealthProfile (26 Nov): only the changed lists are written.
+            if (dropped.length) await syncFoodPreferences(userId, { _id: userId, profile: user.profile, foodPreferences: prefs });
         }
 
         const hasActivePlan = await PersonalizedDietPlan.exists({ userId, isActive: true, status: 'completed' });

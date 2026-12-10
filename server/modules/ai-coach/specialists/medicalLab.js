@@ -1,4 +1,5 @@
 const { dayStr, daysBetween, result, noData } = require('./common');
+const { OWN_REPORT_FILTER } = require('../../health-profile/services/reportOwnership'); // family reports never feed advice
 
 const MAX_METRICS = 25;
 
@@ -54,7 +55,7 @@ const isAbnormal = (m) => /high|low|abnormal|critical|borderline/i.test(String(m
 
 async function defaultLatestReports(userId, limit) {
     const HealthReport = require('../../../models/HealthReport');
-    return HealthReport.find({ user: userId, status: 'completed' })
+    return HealthReport.find({ user: userId, status: 'completed', ...OWN_REPORT_FILTER })
         .sort({ reportDate: -1, createdAt: -1 })
         .limit(limit)
         .select('reportType reportDate createdAt aiAnalysis.summary aiAnalysis.doctorSummary aiAnalysis.metrics')

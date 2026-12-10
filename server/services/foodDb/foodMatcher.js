@@ -143,6 +143,9 @@ function nutritionFor(food, grams) {
   const n = food.nutritionPer100g || {};
   const f = grams / 100;
   const val = (k) => (n[k] == null ? null : n[k] * f);
+  // Extra micronutrients live in a separate per-100g map (vitaminA/vitaminD in mcg, magnesium in mg).
+  const m = food.micronutrientsPer100g || {};
+  const mval = (k) => (m[k] == null ? null : m[k] * f);
   const whole = (k) => (val(k) == null ? null : Math.round(val(k)));
   return {
     calories: whole('calories'),
@@ -158,6 +161,9 @@ function nutritionFor(food, grams) {
     calcium: whole('calcium'),
     iron: round1(val('iron')),
     vitaminC: round1(val('vitaminC')),
+    vitaminA: round1(mval('vitaminA')),
+    vitaminD: round1(mval('vitaminD')),
+    magnesium: round1(mval('magnesium')),
   };
 }
 

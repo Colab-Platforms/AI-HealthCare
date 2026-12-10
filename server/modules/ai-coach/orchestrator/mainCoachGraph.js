@@ -23,7 +23,22 @@ const { pickGapQuestion } = require('./gapEngine');
 const { pickCheckIn, isRelated, inQuestionCooldown, LAST_ASK_KEY } = require('./checkIns');
 const { runSpecialists } = require('../specialists');
 const { buildRequest, streamAnswer } = require('../response/responseGenerator');
+
+// The activity guard's last alert (e.g. "painkiller + this workout"), if it
+// went out in the last 3 h: the user's next message is likely about it.
+const ACTIVITY_ALERT_WINDOW_MS = 3 * 3600 * 1000;
+function recentActivityAlert(coachState, now = new Date()) {
+    const a = coachState && coachState.activityAlert;
+    if (!a || !a.text || !a.at) return null;
+    return new Date(now).getTime() - new Date(a.at).getTime() <= ACTIVITY_ALERT_WINDOW_MS ? a : null;
+}
 const { triageFacts, isYes, isNo, isUndo, describeFact, specifyQuestion, specifyQuestionAlt, SPECIFIC_TARGETS, UNDO_WINDOW_MS, CONFIRM_WINDOW_MS } = require('../tools/profileTools');
+const { answerOf, optionOf, newConfirmId, pendingCard, cardLabels, replyAsks, fallbackQuestion, entryKey, dedupeEntries, mergeEntries } = require('../tools/confirmCard');
+// A log saved this long ago is not offered again when the classifier re-reads
+// it from the chat history (real staging 8 Dec: "BP 138/88" asked twice).
+const RECENT_LOG_MS = 30 * 60 * 1000;
+// Logs saved from chat can be undone for this long (8 Dec).
+const LOG_UNDO_WINDOW_MS = 10 * 60 * 1000;
 const { parseSymptomReply } = require('../tools/symptomTools');
 const { applyRoutingRules, mergeRouting } = require('./routingRules');
 const { parseLookbackDays, mergeLookback, LONG_RANGE_DAYS } = require('../context/lookback');
@@ -45,7 +60,15 @@ const State = Annotation.Root({
     profileContext: last(),
     classification: last(),
     safety: last(),
-    action: last(),           // 'undo' | 'confirm_yes' | 'confirm_no' | null
+    action: last(),           // 'undo' | 'confirm_yes' | 'confirm_no' | 'food_log_yes' | ... | 'confirm_stale' | null
+    confirm: last(),          // the app's card button: { id, answer: 'yes' | 'no' } (8 Dec)
+    answer: last(),           // 'yes' | 'no' for the pending card (button or strict text), else null
+    option: last(),           // the option picked for a "Has a doctor told you ...?" card
+    doctorResult: last(),     // { ok, added, code } after that card's answer
+    reaskCard: last(),        // labels of a card asked again (the user answered something else)
+    droppedCard: last(),      // labels of a card dropped unanswered (asked twice)
+    undoneLogs: last(),       // [{ kind, label, ok }] logs removed by "undo"
+    alreadyLogged: last(),    // labels the classifier re-read that were saved in the last 30 min
 
     savedFacts: last(),
     confirmFacts: last(),
@@ -100,6 +123,11 @@ const ACTIVITY_LOG_RE = /\b(paani|pani|water|glass|litre|liter|bottle|soya|soyi|
 // A food or a meal named: the meal estimator is worth starting.
 const FOOD_NAMED_RE = /\b(khaya|khayi|khaye|kha liya|kha li|ate|eaten|roti|chapati|chawal|rice|dal|daal|sabzi|paneer|egg|anda|chicken|breakfast|lunch|dinner|nashta|snack|meal|chai|tea|coffee|milk|doodh|juice|lassi|shake|smoothie|biscuit|fruit|banana|apple)\b/i;
 const DID_IT_RE =/\d|\b(ek|do|teen|chaar|paanch|one|two|three|four|five|piya|piye|pi li|pee li|liya|li|soya|soyi|so gaya|so gayi|slept|smoked|had|drank|log kar|add kar)\b/i;
+// A workout or a reading the user did / took (7 Dec): "gym gaya", "30 min run",
+// "BP 140/90", "sugar 130 khali pet", or the answer to "how long?" ("45 min").
+// The classifier must read it (healthLogs) before the reply: no fast path.
+const HEALTH_LOG_RE = /\b(gym|workout|exercise|kasrat|run|ran|running|jog\w*|walk\w*|yoga|cycling|cycle|swim\w*|cardio|bp|blood pressure|sugar|glucose|hba1c|a1c|weight|wajan|vajan|khali pet|fasting|khane ke baad|after (a )?(meal|food|eating))\b|\b\d{2,3}\s*(\/|by)\s*\d{2,3}\b|\b\d+\s*(min|mins|minutes|minute|ghanta|ghante|hour|hours|hr|kg|kgs|lbs?)\b/i;
+const HEALTH_DID_RE = /\d|\b(gaya|gayi|kiya|kari|kar liya|kar li|did|done|went|aaya|aayi|tha|thi|checked|measured|nikla|nikli)\b/i;
 const FOOD_EATEN_RE =/\b(khaya|khayi|khaye|khaa liya|kha liya|kha li|kha chuka|kha chuki|piya|pi li|pee li|ate|eaten|i had|i've had|had (a |an |some |my )?(breakfast|lunch|dinner|snack)|drank)\b/i;
 // A health fact the user states about themselves ("I take metformin", "mujhe
 // allergy hai", "I weigh 70"): the classifier must see it BEFORE the answer so
@@ -179,21 +207,57 @@ async function prepare(state, config) {
     ]);
 
     // What the message means given the last turn, before any model call.
+    // The "save this?" card (tools/confirmCard.js, 8 Dec): facts, a meal and
+    // logs asked in one reply are one card; one answer covers all of it.
+    // Answered by the app's button (exact) or by a message that is ONLY a yes /
+    // no ("haan acha tha" is not an answer). The card id is claimed in the DB
+    // first, so a double tap or a retried request never saves twice.
     let action = null;
-    if (coachState.lastSaved && within(coachState.lastSaved.savedAt, UNDO_WINDOW_MS, now) && isUndo(state.message)) action = 'undo';
-    else if (coachState.pendingConfirm && within(coachState.pendingConfirm.askedAt, CONFIRM_WINDOW_MS, now)) {
-        if (isYes(state.message)) action = 'confirm_yes';
-        else if (isNo(state.message)) action = 'confirm_no';
-    } else if (coachState.pendingFoodLog && within(coachState.pendingFoodLog.askedAt, CONFIRM_WINDOW_MS, now)) {
-        // A water / sleep / smoke / drink entry shown in the same card rides on this yes / no.
-        if (isYes(state.message)) action = 'food_log_yes';
-        else if (isNo(state.message)) action = 'food_log_no';
-    } else if (coachState.pendingLog?.entries?.length && within(coachState.pendingLog.askedAt, CONFIRM_WINDOW_MS, now)) {
-        if (isYes(state.message)) action = 'log_yes';
-        else if (isNo(state.message)) action = 'log_no';
+    let answer = null;
+    let option = null;
+    const card = pendingCard(coachState, now, CONFIRM_WINDOW_MS);
+    const canUndo = ((coachState.lastSaved && within(coachState.lastSaved.savedAt, UNDO_WINDOW_MS, now))
+        || (coachState.lastLogged && within(coachState.lastLogged.savedAt, LOG_UNDO_WINDOW_MS, now)));
+    if (state.confirm) {
+        const ok = card && card.id && state.confirm.id === card.id && ['yes', 'no'].includes(state.confirm.answer);
+        if (ok) {
+            answer = state.confirm.answer;
+            option = state.confirm.option || null;
+        } else action = 'confirm_stale';
+    } else if (canUndo && isUndo(state.message)) {
+        action = 'undo';
+    } else if (card) {
+        const a = answerOf(state.message);
+        if (a === 'yes' || a === 'no') answer = a;
+        // "Has a doctor told you ...?" with two options: naming one is a yes ("prediabetes").
+        if (card.doctor?.options?.length > 1 && a !== 'no') {
+            const picked = optionOf(state.message, card.doctor.options);
+            if (picked) { answer = 'yes'; option = picked; }
+        }
     } else if (coachState.pendingMealPref && within(coachState.pendingMealPref.askedAt, CONFIRM_WINDOW_MS, now)) {
         if (isYes(state.message)) action = 'meal_pref_yes';
         else if (isNo(state.message)) action = 'meal_pref_no';
+    }
+    if (answer && card.doctor && answer === 'yes' && !option && (card.doctor.options || []).length > 1) {
+        // "haan" to a two-option question: ask which one, nothing saved, card kept.
+        answer = null;
+        action = 'doctor_pick';
+    }
+    if (answer) {
+        // A card saved before ids existed has none: answered as before.
+        const claimed = !card.id || !d.coachStateRepo.claimConfirm || await d.coachStateRepo.claimConfirm(state.userId, card.id);
+        if (!claimed) {
+            answer = null;
+            action = 'confirm_stale';
+        } else if (card.doctor) {
+            action = answer === 'yes' ? 'doctor_yes' : 'doctor_no';
+        } else if (answer === 'yes') {
+            action = card.facts ? 'confirm_yes' : card.food ? 'food_log_yes' : 'log_yes';
+        } else {
+            action = card.facts ? 'confirm_no' : card.food ? 'food_log_no' : 'log_no';
+        }
+        const log = d.logger.info || d.logger.log;
+        if (log) log.call(d.logger, `[AICoach] confirm ${claimed ? answer || 'stale' : 'stale'} via ${state.confirm ? 'button' : 'text'} card=${card.id || 'legacy'}`);
     }
 
     // Greeting offered "want me to plan your day?": a short "yes" becomes that
@@ -234,7 +298,8 @@ async function prepare(state, config) {
     const drinkOrHabitOnly = ACTIVITY_LOG_RE.test(state.message) && !FOOD_NAMED_RE.test(state.message);
     const loggingFood = FOOD_EATEN_RE.test(state.message) && !drinkOrHabitOnly;
     // Either kind of log needs the classifier to read it first: no fast path.
-    const loggingSomething = loggingFood || (ACTIVITY_LOG_RE.test(state.message) && DID_IT_RE.test(state.message));
+    const loggingSomething = loggingFood || (ACTIVITY_LOG_RE.test(state.message) && DID_IT_RE.test(state.message))
+        || (HEALTH_LOG_RE.test(state.message) && HEALTH_DID_RE.test(state.message));
     // Short replies about an open symptom ("ab thik hai"), read by code.
     const replyUpdates = parseSymptomReply(state.message, activeSymptoms);
     // A request paused by a blocking symptom question resumes only if this
@@ -339,6 +404,8 @@ async function prepare(state, config) {
         classification,
         safety: { ...safety, injection },
         action,
+        answer,
+        option,
         // Fast path: the classifier's usage is returned by `reconcile` (once).
         usage: fast ? [] : usage,
         targets,
@@ -443,10 +510,42 @@ async function actionsNode(state, config) {
     let undoneCount = 0;
     const next = { ...cs, pendingConfirm: null };
 
+    let undoneLogs = null;
+    // "Has a doctor told you ...?" (8 Dec): answered through the same code as the
+    // report / readings screens; only "yes" adds the condition.
+    let doctorResult = null;
+    next.pendingDoctor = null;
+    if ((state.action === 'doctor_yes' || state.action === 'doctor_no') && cs.pendingDoctor && d.doctorTools) {
+        doctorResult = await d.doctorTools.answer(state.userId, cs.pendingDoctor, { answer: state.answer, option: state.option })
+            .catch((err) => { d.logger.error(`[AICoach] doctor answer failed: ${err.message}`); return { ok: false, code: 'ERROR' }; });
+        write(config, { type: 'doctor_answered', key: cs.pendingDoctor.key, answer: state.answer, added: doctorResult.added || null, ok: doctorResult.ok });
+    } else if (state.action === 'doctor_pick' || (state.action === 'confirm_stale' && cs.pendingDoctor)) {
+        next.pendingDoctor = { ...cs.pendingDoctor, ...(state.action === 'doctor_pick' ? { needOption: true, askedAt: state.now } : {}) };
+    }
     if (state.action === 'undo') {
-        undoneCount = await d.profileTools.undoSaved(state.userId, cs.lastSaved.items);
-        next.lastSaved = null;
-        write(config, { type: 'profile_undone', count: undoneCount });
+        if (cs.lastSaved && within(cs.lastSaved.savedAt, UNDO_WINDOW_MS, state.now)) {
+            undoneCount = await d.profileTools.undoSaved(state.userId, cs.lastSaved.items);
+            next.lastSaved = null;
+            write(config, { type: 'profile_undone', count: undoneCount });
+        }
+        // Logs saved from chat in the last 10 min (8 Dec): deleted through the
+        // app's own delete code. Water / sleep / smoke / drinks and weight have
+        // no per-entry delete here: the reply sends them to their screen.
+        if (cs.lastLogged && within(cs.lastLogged.savedAt, LOG_UNDO_WINDOW_MS, state.now)) {
+            undoneLogs = [];
+            for (const it of cs.lastLogged.items || []) {
+                if (it.kind === 'food' && d.foodLogTools?.undo) {
+                    const ok = await d.foodLogTools.undo(state.userId, it.id).catch(() => false);
+                    undoneLogs.push({ kind: 'food', label: it.label, ok });
+                } else if (['exercise', 'bp', 'sugar', 'hba1c'].includes(it.kind) && d.healthLogTools?.undo) {
+                    undoneLogs.push(...await d.healthLogTools.undo(state.userId, [it]).catch(() => [{ kind: it.kind, label: it.label, ok: false }]));
+                } else {
+                    undoneLogs.push({ kind: it.kind, label: it.label, ok: false });
+                }
+            }
+            next.lastLogged = null;
+            write(config, { type: 'logs_undone', entries: undoneLogs });
+        }
     } else if (state.action === 'confirm_yes') {
         savedFacts = await d.profileTools.saveFacts(state.userId, cs.pendingConfirm.facts);
     }
@@ -458,10 +557,12 @@ async function actionsNode(state, config) {
     let foodToConfirm = null;
     let targets = state.targets;
     next.pendingFoodLog = null;
-    if (state.action === 'food_log_yes' && d.foodLogTools) {
+    const loggedItems = []; // for "undo": [{ kind, id, label }]
+    if (state.answer === 'yes' && cs.pendingFoodLog && d.foodLogTools) {
         try {
-            await d.foodLogTools.save(state.userId, cs.pendingFoodLog.entry, state.now);
+            const doc = await d.foodLogTools.save(state.userId, cs.pendingFoodLog.entry, state.now);
             loggedFood = cs.pendingFoodLog.entry;
+            if (doc?._id) loggedItems.push({ kind: 'food', id: String(doc._id), label: String(loggedFood.name || 'meal').slice(0, 80) });
             write(config, { type: 'food_logged', mealType: loggedFood.mealType, nutrition: loggedFood.nutrition });
             // "Left for today" must include the meal just saved.
             if (d.getTargets) targets = await d.getTargets(state.userId, { now: state.now }).catch(() => targets);
@@ -483,24 +584,50 @@ async function actionsNode(state, config) {
     let loggedActivities = null;
     let logsToConfirm = null;
     let logNeeds = null;
-    const logsDeclined = Boolean(cs.pendingLog?.entries?.length) && ['log_no', 'food_log_no'].includes(state.action);
+    let alreadyLogged = null;
+    const logsDeclined = Boolean(cs.pendingLog?.entries?.length) && state.answer === 'no';
     next.pendingLog = null;
-    if (d.activityLogTools && cs.pendingLog?.entries?.length && ['log_yes', 'food_log_yes'].includes(state.action)) {
-        loggedActivities = await d.activityLogTools.save(state.userId, cs.pendingLog.entries, { now: state.now });
+    // Workouts and readings (tools/healthLogTools.js, 7 Dec) share the same
+    // "yes / no" card: their entries carry kind exercise / bp / sugar / hba1c / weight.
+    const HEALTH_KINDS = new Set(['exercise', 'bp', 'sugar', 'hba1c', 'weight']);
+    if (cs.pendingLog?.entries?.length && state.answer === 'yes' && (d.activityLogTools || d.healthLogTools)) {
+        const healthEntries = cs.pendingLog.entries.filter((e) => HEALTH_KINDS.has(e.kind));
+        const otherEntries = cs.pendingLog.entries.filter((e) => !HEALTH_KINDS.has(e.kind));
+        loggedActivities = [
+            ...(otherEntries.length && d.activityLogTools ? await d.activityLogTools.save(state.userId, otherEntries, { now: state.now }) : []),
+            ...(healthEntries.length && d.healthLogTools ? await d.healthLogTools.save(state.userId, healthEntries, { now: state.now }) : []),
+        ];
         write(config, { type: 'activity_logged', entries: loggedActivities.map(({ kind, label, ok }) => ({ kind, label, ok })) });
+        // Every saved entry is remembered (undo needs an id; the echo check needs the key).
+        const byLabel = new Map(cs.pendingLog.entries.map((e) => [e.label, e]));
+        for (const r of loggedActivities) {
+            if (r.ok) loggedItems.push({ kind: r.kind, id: r.id || null, label: r.label, key: byLabel.has(r.label) ? entryKey(byLabel.get(r.label)) : null });
+        }
         if (loggedActivities.some((e) => e.ok && e.kind === 'water') && d.getTargets) {
             targets = await d.getTargets(state.userId, { now: state.now }).catch(() => targets); // "water left today"
         }
-    } else if (!state.action && d.activityLogTools && state.classification.activityLogs?.length) {
-        const prepared = await d.activityLogTools.prepare(state.userId, state.classification.activityLogs, { now: state.now })
-            .catch((err) => { d.logger.warn(`[AICoach] activity log not prepared: ${err.message}`); return null; });
-        if (prepared?.entries.length) {
-            logsToConfirm = prepared.entries;
+    } else if (!state.action && (state.classification.activityLogs?.length || state.classification.healthLogs?.length)) {
+        const prepared = d.activityLogTools && state.classification.activityLogs?.length
+            ? await d.activityLogTools.prepare(state.userId, state.classification.activityLogs, { now: state.now })
+                .catch((err) => { d.logger.warn(`[AICoach] activity log not prepared: ${err.message}`); return null; })
+            : null;
+        const health = d.healthLogTools && state.classification.healthLogs?.length
+            ? await d.healthLogTools.prepare(state.userId, state.classification.healthLogs)
+                .catch((err) => { d.logger.warn(`[AICoach] health log not prepared: ${err.message}`); return null; })
+            : null;
+        // Not again: entries saved from chat in the last 30 min (history echo).
+        const recentKeys = new Set(cs.lastLogged && within(cs.lastLogged.savedAt, RECENT_LOG_MS, state.now)
+            ? (cs.lastLogged.items || []).map((i) => i.key).filter(Boolean) : []);
+        const fresh = dedupeEntries([...(prepared?.entries || []), ...(health?.entries || [])]);
+        const entries = fresh.filter((e) => !recentKeys.has(entryKey(e)));
+        alreadyLogged = fresh.filter((e) => recentKeys.has(entryKey(e))).map((e) => e.label);
+        if (entries.length) {
+            logsToConfirm = entries;
             next.pendingLog = { entries: logsToConfirm, askedAt: state.now };
             write(config, { type: 'activity_log_confirm', entries: logsToConfirm.map(({ kind, label }) => ({ kind, label })) });
         }
-        if (prepared && (prepared.needsAmount.length || prepared.needsDrinkType)) {
-            logNeeds = { needsAmount: prepared.needsAmount, needsDrinkType: prepared.needsDrinkType };
+        if ((prepared && (prepared.needsAmount.length || prepared.needsDrinkType)) || health?.needs?.length) {
+            logNeeds = { needsAmount: prepared?.needsAmount || [], needsDrinkType: Boolean(prepared?.needsDrinkType), healthNeeds: health?.needs || [] };
         }
     }
 
@@ -531,6 +658,8 @@ async function actionsNode(state, config) {
         if (question) specify = { field: pq.field, question, questionAlt: specifyQuestionAlt(pq.field, hi), blocking: false, followUp: true };
     }
     if (saveNow.length) savedFacts = savedFacts.concat(await d.profileTools.saveFacts(state.userId, saveNow));
+    // A condition the user told the chat closes the same open "doctor" question.
+    if (savedFacts.some((f) => f.target === 'conditions') && d.doctorTools) await d.doctorTools.closeCovered(state.userId).catch(() => {});
     if (savedFacts.length) {
         next.lastSaved = { items: savedFacts, savedAt: state.now };
         write(config, { type: 'profile_saved', items: savedFacts.map(({ target, value, none, historyId }) => ({ target, value, none, historyId })) });
@@ -554,15 +683,60 @@ async function actionsNode(state, config) {
         if (symptomChanges.length) activeSymptoms = await d.symptomTools.listActive(state.userId).catch(() => activeSymptoms);
     }
 
+    if (loggedItems.length) next.lastLogged = { items: loggedItems, savedAt: state.now };
+
+    // The card (8 Dec). A pending card the user did not answer is never lost
+    // silently: a new card this turn takes its items along; otherwise it is
+    // asked once more, and dropped (with a note) only after a second miss.
+    // The doctor question is a check-in, not something the user asked to save:
+    // left unanswered it is not carried or asked again here (it comes back later).
+    const oldCard = pendingCard({ ...cs, pendingDoctor: null }, state.now, CONFIRM_WINDOW_MS);
+    let reaskCard = null;
+    let droppedCard = null;
+    let sameCardAgain = false; // asked again unchanged: its id (and the app's button) stays valid
+    if (oldCard && state.action === 'confirm_stale') {
+        next.pendingConfirm = cs.pendingConfirm || null;
+        next.pendingFoodLog = cs.pendingFoodLog || null;
+        next.pendingLog = cs.pendingLog || null;
+    } else if (oldCard && !state.answer && state.action !== 'undo') {
+        const newCard = Boolean(foodToConfirm || logsToConfirm?.length || confirm.length);
+        if (newCard) {
+            if (oldCard.log) next.pendingLog = { entries: mergeEntries(oldCard.log.entries, next.pendingLog?.entries || []), askedAt: state.now };
+            if (oldCard.facts) next.pendingConfirm = { facts: [...oldCard.facts.facts, ...(next.pendingConfirm?.facts || [])], askedAt: state.now };
+            if (oldCard.food && !next.pendingFoodLog) next.pendingFoodLog = { entry: oldCard.food.entry, askedAt: state.now };
+            else if (oldCard.food) droppedCard = cardLabels({ food: oldCard.food });
+            // Tell the user these are from before, not something they just said.
+            const foodCarried = oldCard.food && next.pendingFoodLog?.entry === oldCard.food.entry ? oldCard.food : null;
+            reaskCard = cardLabels({ facts: oldCard.facts, log: oldCard.log, food: foodCarried });
+        } else if (!oldCard.reasked) {
+            sameCardAgain = true;
+            for (const [key, part] of [['pendingConfirm', oldCard.facts], ['pendingFoodLog', oldCard.food], ['pendingLog', oldCard.log]]) {
+                if (part) next[key] = { ...part, askedAt: state.now, reasked: true };
+            }
+            reaskCard = cardLabels(oldCard);
+        } else {
+            droppedCard = cardLabels(oldCard);
+        }
+    }
+    // One id for everything asked in this reply.
+    const askedNow = ['pendingConfirm', 'pendingFoodLog', 'pendingLog']
+        .filter((k) => next[k] && new Date(next[k].askedAt).getTime() === new Date(state.now).getTime());
+    if (askedNow.length) {
+        const keep = sameCardAgain && oldCard?.id ? oldCard.id : null; // a merged card is a new card: new id
+        const confirmId = keep || newConfirmId();
+        for (const k of askedNow) next[k] = { ...next[k], confirmId };
+        write(config, { type: 'confirm_required', confirmId, items: cardLabels(pendingCard(next, state.now, CONFIRM_WINDOW_MS)) });
+    }
+
     // Saved facts change the profile the answer should use.
-    const profileContext = savedFacts.length || undoneCount
+    const profileContext = savedFacts.length || undoneCount || doctorResult?.added
         ? await d.getProfileContext(state.userId, { fresh: true }).catch(() => state.profileContext)
         : state.profileContext;
 
     return {
         savedFacts, confirmFacts: confirm, undoneCount, nextCoachState: next, profileContext, symptomChanges, activeSymptoms,
         savedMealPatterns, loggedFood, foodToConfirm, targets, usage: usageNow, specify,
-        loggedActivities, logsToConfirm, logsDeclined, logNeeds,
+        loggedActivities, logsToConfirm: next.pendingLog?.entries?.length && logsToConfirm ? next.pendingLog.entries : logsToConfirm, logsDeclined, logNeeds, reaskCard, droppedCard, undoneLogs, alreadyLogged, doctorResult,
     };
 }
 
@@ -570,7 +744,7 @@ async function actionsNode(state, config) {
 // stale weight / sugar, vault file, old report (orchestrator/checkIns.js).
 async function gapNode(state, config) {
     // Don't stack a question on undo / yes / no, or on top of "save this?" / "log this meal?".
-    if (state.action || state.confirmFacts?.length || state.foodToConfirm || state.logsToConfirm?.length || state.logNeeds) {
+    if (state.action || state.confirmFacts?.length || state.foodToConfirm || state.logsToConfirm?.length || state.logNeeds || state.reaskCard) {
         return { gapQuestion: null, checkIn: null, mealOffer: false };
     }
     // Casual talk or a question about particular numbers: no nagging check-ins,
@@ -597,6 +771,7 @@ async function gapNode(state, config) {
         targets: state.targets,
         askedLog: state.nextCoachState.askedLog,
         now: state.now,
+        message: state.message,
     });
     // Exercise caution turn (breathless / chest after the gym): no extra
     // question; the reply ends with the fixed "when to call 112" line
@@ -604,7 +779,10 @@ async function gapNode(state, config) {
     // fast path the classifier's symptom list isn't known yet, so the caution
     // flag is what marks this as an "unwell" turn.
     const caution = Boolean(state.safety && state.safety.caution);
-    if ((caution || quietMode) && checkIn && !checkIn.blocking) checkIn = null;
+    // A "doctor" question about exactly what was asked ("mera BP kaisa hai?") is
+    // kept in specific mode; never in casual chat or a caution turn.
+    const keepDoctor = checkIn?.kind === 'doctor' && state.classification.replyMode === 'specific' && !caution;
+    if ((caution || quietMode) && checkIn && !checkIn.blocking && !keepDoctor) checkIn = null;
 
     // Meal suggestions -> offer to add the pattern to the 7-day plan. Not while
     // a stomach-type symptom is active (temporary gentle food must not become
@@ -623,7 +801,7 @@ async function gapNode(state, config) {
 // fixed line (no answer-model call: staging 24 Nov this took ~2.7 s for one
 // sentence). Same for "undo".
 function routeAfterActions(state) {
-    return ['food_log_yes', 'undo', 'log_yes', 'log_no'].includes(state.action) ? N.logged : N.gap;
+    return ['food_log_yes', 'undo', 'log_yes', 'log_no', 'confirm_stale', 'doctor_yes', 'doctor_no', 'doctor_pick'].includes(state.action) ? N.logged : N.gap;
 }
 
 // "undo": say what was removed in one fixed line (staging 24 Nov: a Sonnet
@@ -749,11 +927,41 @@ function logsDeclinedText(hinglish) {
 }
 
 // Fixed replies, no answer-model call: "yes" to a meal or a log, "no" to a log, "undo".
+// "undo" of chat logs (8 Dec), one fixed line.
+function logsUndoneText(results = [], hinglish = false) {
+    const ok = results.filter((r) => r.ok).map((r) => r.label);
+    const kept = results.filter((r) => !r.ok).map((r) => r.label);
+    const parts = [];
+    if (ok.length) parts.push(hinglish ? `Hata diya: ${ok.join('; ')}.` : `Removed: ${ok.join('; ')}.`);
+    if (kept.length) parts.push(hinglish ? `Ye yahan se nahi hat sakta: ${kept.join('; ')}. App ki screen se hata lo.` : `Couldn't remove here: ${kept.join('; ')}. Please remove it from the app screen.`);
+    return parts.join(' ');
+}
+
 async function actionReplyNode(state, config) {
     // Language resolved once in prepare (short "yes" / "undo" keep the chat's language).
     const hinglish = ['hinglish', 'hindi'].includes(state.classification.language);
     let reply;
-    if (state.action === 'undo') reply = undoText(state.coachState?.lastSaved?.items || [], state.undoneCount || 0, hinglish);
+    if (state.action === 'doctor_pick') {
+        const opts = state.coachState?.pendingDoctor?.options || [];
+        reply = hinglish ? `Kaunsa bataya tha: ${opts.join(' ya ')}?` : `Which one did they say: ${opts.join(' or ')}?`;
+    } else if (state.action === 'doctor_yes') {
+        const r = state.doctorResult || {};
+        reply = r.ok
+            ? (hinglish ? `Theek hai, profile mein jod diya: ${r.added}. Ab khane, exercise aur plan ki salah isi hisaab se milegi. Galat ho to Profile screen se hata sakte ho.`
+                : `Done, added to your profile: ${r.added}. Food, exercise and plan advice will now take it into account. If it's wrong, remove it from the Profile screen.`)
+            : (hinglish ? 'Ye save nahi ho paaya (shayad pehle hi jawab diya ja chuka hai). Profile screen pe check kar lo.' : "Couldn't save that (it may already be answered). Please check the Profile screen.");
+    } else if (state.action === 'doctor_no') {
+        reply = hinglish ? 'Theek hai, profile mein kuch nahi joda. Agar readings aise hi rahein to ek baar doctor se check zaroor karwa lena.'
+            : "Okay, nothing added to your profile. If the readings stay like this, it's worth getting checked by a doctor.";
+    } else if (state.action === 'confirm_stale') reply = hinglish
+        ? 'Ye card pehle hi handle ho chuka hai ya purana ho gaya. Kuch aur log karna ho to bata do.'
+        : 'That card was already handled or has expired. Tell me if you want to log something else.';
+    else if (state.action === 'undo') {
+        const parts = [];
+        if (state.undoneCount || !state.undoneLogs) parts.push(undoText(state.coachState?.lastSaved?.items || [], state.undoneCount || 0, hinglish));
+        if (state.undoneLogs?.length) parts.push(logsUndoneText(state.undoneLogs, hinglish));
+        reply = parts.filter(Boolean).join(' ');
+    }
     else if (state.action === 'log_yes') reply = activityLoggedText(state.loggedActivities || [], state.targets, hinglish);
     else if (state.action === 'log_no') reply = logsDeclinedText(hinglish);
     else {
@@ -800,6 +1008,7 @@ async function respondNode(state, config) {
     // chat -> no data at all; specific -> only the asked-for numbers.
     const scoped = scopeData({ classification: state.classification, specialistResults: state.specialistResults || [], targets: state.targets });
     const request = buildRequest({
+        activityAlert: recentActivityAlert(state.coachState, state.now),
         message: state.message,
         history: state.history,
         userName: state.userName,
@@ -826,7 +1035,11 @@ async function respondNode(state, config) {
         mealPrefDeclined: state.action === 'meal_pref_no',
         foodToConfirm: state.foodToConfirm || null,
         loggedFood: state.loggedFood || null,
-        foodLogDeclined: state.action === 'food_log_no',
+        foodLogDeclined: state.answer === 'no' && Boolean(state.coachState?.pendingFoodLog),
+        loggedActivities: state.loggedActivities || null,
+        reaskCard: state.reaskCard || null,
+        droppedCard: state.droppedCard || null,
+        alreadyLogged: state.alreadyLogged || null,
         exerciseCaution: Boolean(state.safety?.caution) && state.safety.caution.kind !== 'fall',
         fallCaution: state.safety?.caution?.kind === 'fall',
         droppedRequest: state.droppedRequest || null,
@@ -849,6 +1062,26 @@ async function respondNode(state, config) {
         onToken: filter ? filter.push : send,
     });
     if (filter) out.text = filter.end();
+    // A "doctor" check-in is a card too (same id / claim / question rules).
+    let doctorCard = null;
+    if (state.checkIn?.kind === 'doctor' && state.checkIn.doctor) {
+        const q = state.checkIn.doctor;
+        doctorCard = { key: q.key, options: q.options || [], sources: q.sources || [], question: q.question, askedAt: state.now, confirmId: newConfirmId() };
+        write(config, { type: 'confirm_required', confirmId: doctorCard.confirmId, kind: 'doctor', items: [q.question?.english].filter(Boolean), options: doctorCard.options });
+    }
+    // A card asked this turn must end with its yes / no question (8 Dec). The
+    // prompt asks the model to; if it did not, a fixed line in the user's
+    // language does, so the user always knows something waits for an answer.
+    const cardNow = pendingCard({ ...state.nextCoachState, ...(doctorCard ? { pendingDoctor: doctorCard } : {}) }, state.now, CONFIRM_WINDOW_MS);
+    const askedNowAt = cardNow && [cardNow.facts, cardNow.food, cardNow.log, cardNow.doctor]
+        .some((p) => p && new Date(p.askedAt).getTime() === new Date(state.now).getTime());
+    if (askedNowAt && !replyAsks(out.text)) {
+        const line = `\n\n${fallbackQuestion(cardNow, ['hinglish', 'hindi'].includes(state.classification.language))}`;
+        send(line);
+        out.text += line;
+        const log = d.logger.info || d.logger.log;
+        if (log) log.call(d.logger, `[AICoach] confirm question appended by server card=${cardNow.id}`);
+    }
     // Fixed text, not model text: the "when to call 112" line must always be there.
     if (caution) {
         const line = `\n\n${cautionLine(caution, { language: state.classification.language })}`;
@@ -857,7 +1090,7 @@ async function respondNode(state, config) {
     }
 
     // Remember what was asked: snooze it, and read the next message as its answer.
-    const next = { ...state.nextCoachState };
+    const next = { ...state.nextCoachState, ...(doctorCard ? { pendingDoctor: doctorCard } : {}) };
     if (state.mealOffer) next.pendingMealPref = { replyText: out.text.slice(0, 4000), askedAt: state.now };
     const ci = state.checkIn;
     // Any non-blocking question starts the 30-min question cooldown (issue #6).
@@ -936,9 +1169,11 @@ async function reconcileNode(state, config) {
         // "update your weight to 70 kg?" and the fixed line asked it again).
         const ending = endingQuestion(state.reply);
         if (confirm.length && ending !== 'other') {
-            next.pendingConfirm = { facts: confirm, askedAt: state.now };
+            const confirmId = newConfirmId();
+            next.pendingConfirm = { facts: confirm, askedAt: state.now, confirmId };
             next.askedLog = { ...(next.askedLog || {}), [LAST_ASK_KEY]: state.now }; // counts as a question (issue #6)
-            write(config, { type: 'profile_confirm', facts: confirm.map(({ target, value, none }) => ({ target, value, none })) });
+            write(config, { type: 'profile_confirm', confirmId, facts: confirm.map(({ target, value, none }) => ({ target, value, none })) });
+            write(config, { type: 'confirm_required', confirmId, items: cardLabels({ facts: next.pendingConfirm }) });
             if (!ending) {
                 // Same language as the answer that already streamed.
                 const replyHi = ['hinglish', 'hindi'].includes(state.classification.language);

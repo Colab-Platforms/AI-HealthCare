@@ -13,7 +13,28 @@
 // Each check-in has its own snooze (askedLog key) so it doesn't nag.
 
 const DAY = 86400000;
-const SNOOZE_DAYS = { weight: 7, glucose: 7, vault: 14, report: 30 };
+const SNOOZE_DAYS = { weight: 7, glucose: 7, vault: 14, report: 30, doctor: 1 };
+
+// "Has a doctor told you ...?" (8 Dec): asked in chat only when the message is
+// about that condition's area, so it never comes out of nowhere.
+const DOCTOR_AREAS = {
+    hypertension: { topics: ['nutrition', 'fitness', 'medical_lab'], metrics: ['bp'], re: /\b(bp|blood pressure|hypertension|namak|salt)\b/i },
+    diabetes: { topics: ['nutrition', 'medical_lab'], metrics: ['sugar'], re: /\b(sugar|glucose|diabetes|hba1c|a1c|sweet|meetha)\b/i },
+    cholesterol: { topics: ['nutrition', 'medical_lab'], metrics: [], re: /\b(cholesterol|lipid|triglyceride\w*|fried|oily)\b/i },
+    gout: { topics: ['nutrition', 'medical_lab'], metrics: [], re: /\b(uric|gout|joint pain)\b/i },
+    kidney: { topics: ['nutrition', 'medical_lab'], metrics: [], re: /\b(kidney|creatinine|urea|protein)\b/i },
+    fatty_liver: { topics: ['nutrition', 'medical_lab'], metrics: [], re: /\b(liver|sgpt|sgot|alt|ast|alcohol)\b/i },
+    thyroid: { topics: ['medical_lab', 'fitness', 'nutrition'], metrics: [], re: /\b(thyroid|tsh|weight)\b/i },
+    anaemia: { topics: ['nutrition', 'fitness', 'medical_lab'], metrics: [], re: /\b(anaemia|anemia|hemoglobin|haemoglobin|hb|iron|tired|thakan)\b/i },
+};
+function doctorRelevant(key, classification, message) {
+    const a = DOCTOR_AREAS[key];
+    if (!a) return false;
+    const topics = classification.topics || [];
+    const metrics = classification.askedMetrics || [];
+    return a.metrics.some((m) => metrics.includes(m)) || (a.re.test(String(message || '')) && a.topics.some((t) => topics.includes(t)))
+        || (topics.includes('medical_lab') && a.re.test(String(message || '')));
+}
 const SYMPTOM_FOLLOWUP_DAYS = 2;
 const SYMPTOM_FOLLOWUP_DAYS_OLDER = 1; // 65+
 const { ageBand } = require('../context/ageGuidance');
@@ -83,7 +104,7 @@ const hasDiabetes = (ctx) => (ctx?.conditions?.items || []).some((c) => /diabet/
 /**
  * @returns { kind, key, instruction, blocking, symptomId? } or null
  */
-function pickCheckIn({ classification, gapQuestion, symptoms = [], symptomUpdates = [], freshness, profileContext, targets, askedLog = {}, now = new Date(), resuming = false }) {
+function pickCheckIn({ classification, gapQuestion, symptoms = [], symptomUpdates = [], freshness, profileContext, targets, askedLog = {}, now = new Date(), resuming = false, message = '' }) {
     if (!classification || classification.redFlag || classification.distress || NO_CHECKIN_INTENTS.has(classification.intent)) return null;
 
     if (gapQuestion?.blocking) return { kind: 'gap', key: gapQuestion.field, blocking: true, question: gapQuestion.question, instruction: null };
@@ -138,11 +159,30 @@ function pickCheckIn({ classification, gapQuestion, symptoms = [], symptomUpdate
         };
     }
 
+    // 3. "Has a doctor told you ...?" from a report or home readings, when this
+    // message is about that area (8 Dec). Before a general profile question: it
+    // is about exactly what they asked. Same question the app's screens ask;
+    // "no" there or here snoozes it 180 days in the DB, this key only 1 day.
+    const dq = (freshness?.doctorQuestions || []).find((q) => doctorRelevant(q.key, classification, message)
+        && !snoozed(askedLog, `checkin:doctor:${q.key}`, SNOOZE_DAYS.doctor, now));
+    if (dq) {
+        const b = dq.basedOn || {};
+        const seen = b.from === 'lab report'
+            ? `their lab report${b.reportDate ? ` (${fmt(b.reportDate)})` : ''} showed ${b.marker || 'a value'} ${b.value ?? ''} ${b.unit || ''} out of range`
+            : `their home readings are high${b.avgSystolic ? ` (average ${b.avgSystolic}/${b.avgDiastolic} over ${b.readings} readings)` : b.avg ? ` (fasting average ${b.avg})` : b.value ? ` (HbA1c ${b.value}%)` : ''}`;
+        const q = { en: dq.question?.english, hi: dq.question?.hinglish };
+        return {
+            kind: 'doctor', key: `checkin:doctor:${dq.key}`, doctor: dq, question: q,
+            instruction: `${seen.replace(/\s+/g, ' ').trim()}, and their profile has no such condition. Answer their message first. Never say or suggest they have it, and never diagnose. Then, as the last line, ${askExactly(q, hinglish)} End it with (yes / no) or (haan / nahi).`,
+        };
+    }
+
     if (gapQuestion) return { kind: 'gap', key: gapQuestion.field, blocking: false, question: gapQuestion.question, instruction: null };
     if (unwellNow) return null;
 
     const f = freshness;
     if (!f) return null;
+
     const active = (f.activity?.foodDays14 || 0) >= 3 || (f.activity?.workouts14 || 0) >= 2;
 
     // 4. weight
@@ -199,4 +239,4 @@ function pickCheckIn({ classification, gapQuestion, symptoms = [], symptomUpdate
     return null;
 }
 
-module.exports = { pickCheckIn, isRelated, relevance, inQuestionCooldown, askedWithin, QUESTIONS, SNOOZE_DAYS, SYMPTOM_FOLLOWUP_DAYS, LAST_ASK_KEY, QUESTION_COOLDOWN_MS };
+module.exports = { pickCheckIn, doctorRelevant, isRelated, relevance, inQuestionCooldown, askedWithin, QUESTIONS, SNOOZE_DAYS, SYMPTOM_FOLLOWUP_DAYS, LAST_ASK_KEY, QUESTION_COOLDOWN_MS };

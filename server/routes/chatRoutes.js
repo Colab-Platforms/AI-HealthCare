@@ -21,7 +21,8 @@ const { getSleepGoal } = require('../utils/sleepGoal');
 const { getStepGoal } = require('../utils/stepGoal');
 const { buildAlcoholContextForAI, buildSmokeContextForAI } = require('../utils/alcoholLog');
 const UsageLog = require('../models/UsageLog');
-const { handleCoachV2 } = require('../modules/ai-coach/chatHandler');
+const { handleCoachV2, parseConfirm } = require('../modules/ai-coach/chatHandler');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 // Caps so a heavy user's history can't silently balloon the prompt.
 const MAX_LISTED_ITEMS = 8;
@@ -35,10 +36,20 @@ function joinCapped(arr, formatter = (x) => x) {
 // AI Chat endpoint - Requires authentication for personalized context
 router.post('/chat', protect, requireHealthConsent, aiLimiter, requireFeature('aiHealthCoach'), async (req, res) => {
   try {
-    const { query, conversationHistory } = req.body;
+    let { query } = req.body;
+    const { conversationHistory } = req.body;
     const user = req.user;
 
-    if (!query || query.trim().length === 0) {
+    // The coach card's button (8 Dec): { confirm: { id, answer: 'yes' | 'no' } }.
+    // A malformed one is refused here; the query can then be just the label shown.
+    const confirm = parseConfirm(req.body);
+    if (!confirm.ok) {
+      return res.status(400).json({ success: false, message: 'confirm must be { id, answer: "yes" | "no" }' });
+    }
+    if (confirm.confirm && (!query || !String(query).trim())) {
+      query = confirm.confirm.answer === 'yes' ? 'Yes' : 'No';
+      req.body.query = query;
+    } else if (!query || query.trim().length === 0) {
       return res.status(400).json({ success: false, message: 'Query is required' });
     }
 
@@ -153,7 +164,7 @@ IMPORTANT FORMATTING RULES - Follow these strictly:
         userLogs, recentMetrics, dashboardCache, todaysAgg, lastMeal, activePlan, latestReports,
         latestHeartRate, latestSpo2, latestBodyComp,
       ] = await Promise.all([
-        User.findById(user._id).select('alcoholLog smokeLog profile.lifestyle').lean(),
+        User.findById(user._id).select('alcoholLog smokeLog profile.lifestyle').lean().then(withProfile),
         HealthMetric.find({ userId: user._id }).sort({ recordedAt: -1 }).limit(10).lean(),
         cache.get(`dashboard:${user._id}`),
         // Totals and a capped item list computed in the DB rather than pulled

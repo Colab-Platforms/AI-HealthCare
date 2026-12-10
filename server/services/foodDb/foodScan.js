@@ -14,7 +14,7 @@
 const Food = require('../../models/Food');
 const M = require('./foodMatcher');
 const { tokens, countTokenMatches } = require('./normalize');
-const { buildUserHealthProfile, getMealWarnings } = require('./mealWarnings');
+const { buildUserHealthProfile, profileFromHealthProfile, getMealWarnings } = require('./mealWarnings');
 const WC = require('./warningConfig'); // called as WC.getWarningConfig() so tests can stub it
 
 const MIN_GRAMS = 5;
@@ -87,6 +87,8 @@ function buildDish(food, item, { matchScore, source, suggestions = [] }) {
     nutrition: M.nutritionFor(food, grams),
     glycemicIndex: food.glycemicIndex ?? null,
     allergens: food.allergens || [],
+    dietType: food.classification?.dietType || null, // Food DB: the safety check (profileAlerts) reads it
+    tags: food.tags || [],
     suggestions,
   };
 }
@@ -116,7 +118,9 @@ function matchItem(index, item) {
   return { ranked, best };
 }
 
-async function resolveMeal({ items, user, aiFallback = null }) {
+// healthProfile: the user's HealthProfile (lean) — the source for warnings. Without one
+// (no profile yet, or a caller that has not moved over) the legacy user view is used.
+async function resolveMeal({ items, user, healthProfile = null, aiFallback = null }) {
   const index = await M.getIndex();
 
   // 1. Match every item (or take the food the user picked).
@@ -183,7 +187,7 @@ async function resolveMeal({ items, user, aiFallback = null }) {
 
   // 4. Warnings from the rules (section 9).
   const { warnings } = forWarnings.length
-    ? getMealWarnings({ profile: buildUserHealthProfile(user), dishes: forWarnings, config: await WC.getWarningConfig() })
+    ? getMealWarnings({ profile: (healthProfile && profileFromHealthProfile(healthProfile)) || buildUserHealthProfile(user), dishes: forWarnings, config: await WC.getWarningConfig() })
     : { warnings: [] };
 
   const nutrition = sumNutrition(dishes);

@@ -129,13 +129,12 @@ async function calculateClinicalScore(userId, config) {
   // Fetched together: the report and the blood pressure reading are independent
   // of each other, and running them in sequence made this function cost two
   // round trips where it needs one.
-  const [latestReport, latestBP] = await Promise.all([
-    HealthReport.findOne({ user: userId, status: 'completed' }).sort({ createdAt: -1 }).lean(),
-    HealthMetric.findOne({ userId, type: 'blood_pressure' }).sort({ recordedAt: -1 }).lean(),
-  ]);
-  if (!latestReport?.aiAnalysis?.metrics) return null;
+  // Report markers no longer feed any score (3 Dec, product decision): only a
+  // logged blood pressure reading (Vitals) is scored here.
+  const latestReport = null;
+  const latestBP = await HealthMetric.findOne({ userId, type: 'blood_pressure' }).sort({ recordedAt: -1 }).lean();
 
-  const metrics = latestReport.aiAnalysis.metrics;
+  const metrics = {};
   const groups = config.markerGroups || [];
   const groupFor = (key) => {
     const norm = normaliseMarkerKey(key);
@@ -206,7 +205,7 @@ async function calculateClinicalScore(userId, config) {
     score,
     report: latestReport,
     criticalFindings,
-    recencyFactor: reportRecencyFactor(latestReport, config),
+    recencyFactor: 1,
     markersScored: weighted.length,
     unscoredMarkers,
   };

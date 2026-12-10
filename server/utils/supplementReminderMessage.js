@@ -1,7 +1,7 @@
 // Builds the text of a supplement reminder. Pure — no DB, no FCM.
 //
 // One notification per user per tick, however many supplements are due: three
-// supplements at 08:00 is one push ("3 supplements due soon"), not three. That is
+// supplements at 08:00 is one push ("3 due now"), not three. That is
 // both nicer for the user and a 3x cut in FCM calls at the 08:00 peak.
 
 const { formatQuantity } = require('./supplementSchedule');
@@ -43,7 +43,7 @@ const buildReminderMessage = (rows, timeZone) => {
         const { snapshot } = sorted[0];
         return {
             title: `Time for ${snapshot.name}`,
-            message: `Take ${formatQuantity(snapshot.form, snapshot.quantityPerDose)} at ${time}`,
+            message: `${formatQuantity(snapshot.form, snapshot.quantityPerDose)} at ${time}. Consistency is what makes it work.`,
             doseIds,
             supplementIds,
         };
@@ -53,8 +53,8 @@ const buildReminderMessage = (rows, timeZone) => {
     const listed = names.slice(0, MAX_NAMES_LISTED).join(', ');
     const extra = names.length > MAX_NAMES_LISTED ? ` +${names.length - MAX_NAMES_LISTED} more` : '';
     return {
-        title: `${sorted.length} supplements due soon`,
-        message: `${listed}${extra} at ${time}`,
+        title: `${sorted.length} due now`,
+        message: `${listed}${extra} at ${time}.`,
         doseIds,
         supplementIds,
     };

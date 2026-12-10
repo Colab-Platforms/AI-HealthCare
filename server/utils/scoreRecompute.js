@@ -8,6 +8,27 @@ const triggerDailyScoreRecompute = (userId, dateStr) => {
   calculateDailyScore(userId, date).catch((e) =>
     console.error(`[HealthScore] Daily recompute failed for user ${userId}:`, e.message),
   );
+  // Today's insight cards follow the same writes (1 Dec): every caller of
+  // this trigger is a log write.
+  triggerInsightRefresh(userId, date);
+};
+
+// Today's insight cards (services/insightRefreshQueue): only for a write that
+// lands on today. `dateStr` is a UTC or IST day key depending on the caller;
+// both count as today (they differ only between 00:00 and 05:30 IST).
+// A past day's edit can't change today's cards.
+const isToday = (dateStr) => {
+  if (!dateStr) return true;
+  const day = String(dateStr).slice(0, 10);
+  const utc = new Date().toISOString().slice(0, 10);
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  return day === utc || day === ist;
+};
+const triggerInsightRefresh = (userId, dateStr) => {
+  if (!userId || !isToday(dateStr)) return;
+  require('../services/insightRefreshQueue').scheduleInsightRefresh(userId).catch((e) =>
+    console.error(`[InsightRefresh] schedule failed for user ${userId}:`, e.message),
+  );
 };
 
 // Long-Term score is heavier (reads the latest report + 30/90-day rolling
@@ -32,4 +53,4 @@ const triggerRecoveryScoreRecompute = (userId, dateStr) => {
   );
 };
 
-module.exports = { triggerDailyScoreRecompute, triggerLongTermScoreRecompute, triggerRecoveryScoreRecompute };
+module.exports = { triggerDailyScoreRecompute, triggerLongTermScoreRecompute, triggerRecoveryScoreRecompute, triggerInsightRefresh, isToday };

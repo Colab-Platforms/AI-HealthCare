@@ -16,7 +16,21 @@ const { runCoach } = require('./orchestrator/mainCoachGraph');
 const TYPED_EVENTS = new Set([
     'profile_saved', 'profile_undone', 'profile_confirm', 'meal_pref_saved', 'food_log_confirm', 'food_logged',
     'activity_log_confirm', 'activity_logged', // water / sleep / smoke / alcohol (25 Nov)
+    'confirm_required', 'logs_undone',         // the yes / no card id + "undo" of chat logs (8 Dec)
+    'doctor_answered',                         // "Has a doctor told you ...?" answered in chat (8 Dec)
 ]);
+
+// The app's card button (8 Dec): { id, answer: 'yes' | 'no', option? } (option:
+// the condition picked on a "Has a doctor told you ...?" card). Anything else
+// is rejected by the route with 400 before the stream starts.
+const CONFIRM_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+function parseConfirm(body) {
+    const c = body?.confirm;
+    if (c === undefined || c === null) return { ok: true, confirm: null };
+    if (typeof c !== 'object' || !CONFIRM_ID_RE.test(String(c.id || '')) || !['yes', 'no'].includes(c.answer)) return { ok: false };
+    if (c.option !== undefined && (typeof c.option !== 'string' || !c.option.trim() || c.option.length > 80)) return { ok: false };
+    return { ok: true, confirm: { id: String(c.id), answer: c.answer, ...(c.option ? { option: c.option.trim() } : {}) } };
+}
 
 let sharedDeps;
 function defaultDeps() {
@@ -34,6 +48,8 @@ function defaultDeps() {
         mealPrefTools: createMealPrefTools(),
         foodLogTools: createFoodLogTools(),
         activityLogTools: createActivityLogTools(),
+        healthLogTools: require('./tools/healthLogTools').createHealthLogTools(),
+        doctorTools: require('./tools/doctorTools').createDoctorTools(),
         client: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
         getProfileContext,
         getTargets,
@@ -97,6 +113,7 @@ async function handleCoachV2({ req, sendToken, sendEvent, finishStream, deps }) 
                 userId: user._id,
                 userName: user.name,
                 message: String(req.body.query),
+                confirm: parseConfirm(req.body).confirm,
                 history: cleanHistory(req.body.conversationHistory),
                 now: new Date(),
                 startedAt: started,
@@ -124,4 +141,4 @@ async function handleCoachV2({ req, sendToken, sendEvent, finishStream, deps }) 
     }
 }
 
-module.exports = { handleCoachV2, cleanHistory, TYPED_EVENTS };
+module.exports = { handleCoachV2, cleanHistory, parseConfirm, TYPED_EVENTS };

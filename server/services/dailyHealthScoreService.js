@@ -54,6 +54,7 @@ const PILLARS = ['sleep', 'nutrition', 'activity', 'recovery'];
 const DEFAULT_NUTRITION_WEIGHTS = { logging: 0.25, quality: 0.41, calories: 0.17, hydration: 0.17 };
 
 const { getActiveScoreConfig } = require('../utils/scoreConfig');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 ``
 // Reads (and lazily creates) the user's per-metric running baseline doc,
 // updates the given metric with today's value, and returns the personalized
@@ -146,7 +147,7 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
     SleepSession.find({ user: userId, date: dayStart }).select('deviceType totalSleepMinutes sleepScore').lean(),
     User.findById(userId)
       .select('smokeLog alcoholLog profile.age profile.gender profile.weight profile.chronicConditions profile.lifestyle')
-      .lean(),
+      .lean().then(withProfile),
     ExerciseLog.find({ userId, timestamp: { $gte: dayStart, $lt: dayEnd } })
       .select('duration caloriesBurned category').lean(),
     // age + goalType for getExerciseGuidance() below; currentWeight added for
@@ -154,7 +155,8 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
     // nutrientTargets.getAmdrRanges) — not the full doc. Falls back to
     // User.profile.age/weight (already fetched above) and no goal-type
     // override if the user hasn't set an active goal yet.
-    HealthGoal.findOne({ userId, isActive: true }).select('age goalType currentWeight dailyCalorieTarget').lean(),
+    // From HealthProfile with GOALS_IN_PROFILE on (plan step 6), else the stored goal.
+    require('../modules/health-profile/services/goalReader').loadActiveGoal(userId, { select: 'age goalType currentWeight dailyCalorieTarget' }),
     // Rolling 7-day window, not "did they train today" — strength guidance is
     // 2-3 sessions/WEEK, not daily, so a single day's yes/no reads a correctly-
     // spaced rest day as a failure. A trailing week gives every day of a
@@ -194,10 +196,13 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
   // (WHO/ACSM/CDC) guidance, not self-learning (see exerciseGuidanceService.js).
   // Falls back to User.profile.age when there's no active HealthGoal yet
   // (getExerciseGuidance defaults goalType to no override in that case).
-  const guidance = getExerciseGuidance(
-    healthGoal?.age ?? user?.profile?.age,
-    healthGoal?.goalType ?? null,
-  );
+  // HealthProfile targets (exerciseTargets), same numbers as adherence and the
+  // goal screen; the formula only for a profile without an age.
+  const guidance = (await require('../modules/health-profile/services/goalReader').loadExerciseTargets(userId))
+    || getExerciseGuidance(
+      healthGoal?.age ?? user?.profile?.age,
+      healthGoal?.goalType ?? null,
+    );
   const dailyCardioTarget = guidance.cardioMinutesPerWeek / 7;
   const stepGoal = getStepGoal(user, healthGoal?.age ?? user?.profile?.age).goalSteps;
 
@@ -394,7 +399,11 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
   // their doctor's instructions, and nudge them toward genuinely unsafe
   // intake. This is the one component that can cause harm rather than just
   // report a wrong number, so it is dropped rather than softened. ---
-  const fluidRestricted = conditions.some((c) =>
+  // Goal and fluid limit from HealthProfile (waterTargets, 2 Dec) with this
+  // config's list; the old check on the User view is kept as a second net.
+  const water = await require('../modules/health-profile/services/goalReader')
+    .loadWaterTargets(userId, { fluidRestrictedConditions: config.fluidRestrictedConditions });
+  const fluidRestricted = Boolean(water?.fluidRestricted) || conditions.some((c) =>
     (config.fluidRestrictedConditions || []).some((f) => c.includes(f)),
   );
 
@@ -404,7 +413,7 @@ async function calculateDailyScore(userId, dateStr, ctx = {}) {
   // NutritionSummary.waterIntake is MILLILITRES. It used to be scored as a
   // glass count against 8, so 100 ml read as "100 glasses" and scored 100.
   // Scored in ml against the user's own goal (the one the water screen shows).
-  const waterGoalMl = waterGoalMlOf(user);
+  const waterGoalMl = water?.goalMl ?? waterGoalMlOf(user);
   let hydrationScore = null;
   if (!fluidRestricted && nutritionSummary && nutritionSummary.waterIntake > 0) {
     const waterMl = nutritionSummary.waterIntake;

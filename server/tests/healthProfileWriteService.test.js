@@ -73,7 +73,7 @@ test('updateSections: several sections, one version, mirror only for changed sec
     assert.notEqual(user().nutritionGoal?.targetWeight, 68);
     // body was unchanged: no history entry, and only changed sections mirrored
     assert.deepEqual(repo.state.history.filter((h) => h.profileVersion === 2).map((h) => h.field).sort(), ['basic.age', 'goals.targetWeightKg']);
-    assert.deepEqual(committed.at(-1).sort(), ['basic', 'goals']);
+    assert.deepEqual(committed.at(-1).sort(), ['basic', 'goals', 'targets']);
 });
 
 test('updateSections: bad input rejected with 400 before anything is written', async () => {
@@ -205,7 +205,7 @@ test('createFromOnboarding creates once, does not rewrite User, and refuses a se
 test('cache invalidation runs after commit only, and not inside a caller transaction', async () => {
     const { svc, committed } = setup();
     await svc.updateSection(USER, 'body', { weightKg: 76 }, { source: 'manual' });
-    assert.deepEqual(committed, [['body']]);
+    assert.deepEqual(committed, [['body', 'targets']]);
     // Inside a caller's transaction: nothing is applied or invalidated until the caller commits.
     const outer = { ops: [] };
     await svc.updateSection(USER, 'body', { weightKg: 75 }, { source: 'manual', session: outer });

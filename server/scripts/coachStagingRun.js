@@ -134,6 +134,8 @@ function buildDeps() {
         mealPrefTools: createMealPrefTools(),
         foodLogTools: createFoodLogTools(),
         activityLogTools: createActivityLogTools(),
+        healthLogTools: require('../modules/ai-coach/tools/healthLogTools').createHealthLogTools(),
+        doctorTools: require('../modules/ai-coach/tools/doctorTools').createDoctorTools(),
         client: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
         getProfileContext,
         getTargets,

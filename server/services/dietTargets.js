@@ -8,6 +8,7 @@
  * HealthGoal said "gain" could therefore get a maintenance plan, and the reverse.
  *
  * Source of truth, in order:
+ *   0. HealthProfile targets (30 Nov: the only place a goal is written; always since goals step 7a)
  *   1. active HealthGoal (the only stored goal; User.nutritionGoal removed 26 Nov)
  *   2. old stored targets of a user not migrated yet (read-only)
  *   3. computed from the profile
@@ -76,6 +77,30 @@ async function resolveDietTargets(user) {
     carbsGoal: isDiabetic ? 180 : 250,
     fatGoal: 65,
   };
+
+  // 0. GOALS_IN_PROFILE=true: HealthProfile targets, the only place the goal is
+  //    written (HealthGoal is only its copy). No targets yet -> the steps below.
+  try {
+    const reader = require('../modules/health-profile/services/goalReader');
+    if (reader.goalsInProfile() && user?._id) {
+      const fromProfile = reader.goalFromProfile(await reader.loadGoalProfile(user._id));
+      const calories = toNumber(fromProfile?.dailyCalorieTarget);
+      if (calories) {
+        return {
+          goal: normalizeGoal(fromProfile.goalType),
+          calorieGoal: Math.round(calories),
+          proteinGoal: toNumber(fromProfile.macroTargets?.protein) || fallbackMacros.proteinGoal,
+          carbsGoal: toNumber(fromProfile.macroTargets?.carbs) || fallbackMacros.carbsGoal,
+          fatGoal: toNumber(fromProfile.macroTargets?.fats) || fallbackMacros.fatGoal,
+          tdee: toNumber(fromProfile.tdee),
+          targetWeight: toNumber(fromProfile.targetWeight),
+          source: 'health_profile',
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[DietTargets] HealthProfile lookup failed, falling back to HealthGoal:', err.message);
+  }
 
   // 1. HealthGoal — authoritative. A failed read must not block diet generation:
   //    degrade to the mirror rather than fail.

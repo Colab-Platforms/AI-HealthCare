@@ -16,7 +16,7 @@ const { getStepGoal } = require('../utils/stepGoal');
 const cloudinary = require('../services/cloudinary');
 const emailService = require('../services/emailService');
 const queueService = require('../services/queueService');
-const { sendToUser } = require('../services/fcmService');
+
 const HealthMetric = require('../models/HealthMetric');
 const PersonalizedDietPlan = require('../models/PersonalizedDietPlan');
 const { logActivity } = require('../utils/activityLogger');
@@ -34,6 +34,9 @@ const {
 } = require('../utils/alcoholLog');
 const { DRINK_CATALOG, isValidDrinkType, getSizeDefaults } = require('../config/drinkCatalog');
 const { getAlcoholAnalytics: getAlcoholAnalyticsService, AlcoholAnalyticsInputError } = require('../services/alcoholAnalyticsService');
+const { reportOwnership } = require('../modules/health-profile/services/reportOwnership');
+const { rebuildLabFindingsSafe } = require('../modules/health-profile/services/labFindings');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 const withTimeout = (query, timeoutMs = 45000) => {
   return query.maxTimeMS(timeoutMs);
@@ -42,6 +45,157 @@ const withTimeout = (query, timeoutMs = 45000) => {
 // Dedupe concurrent dashboard cache-misses for the same user (avoids N parallel
 // DB-query bursts when a user has multiple tabs/requests hitting an expired cache)
 const dashboardInFlight = new Map();
+
+// Reports never produce a score (3 Dec): old reports still carry
+// aiAnalysis.healthScore in the DB, so it is stripped from every response.
+const OWN_REPORT_FILTER = { 'owner.verdict': { $nin: ['needs_confirmation', 'family', 'other'] } };
+const withoutScore = (analysis) => {
+  if (!analysis) return analysis;
+  const { healthScore, ...rest } = analysis.toObject ? analysis.toObject() : analysis;
+  return rest;
+};
+const isOwnReport = (report) => !report?.owner?.verdict || report.owner.verdict === 'self';
+
+// Pure name / age / gender check on what the analysis already extracted: no AI
+// call, ~0.01 ms. A user who already said "mine" on a re-analysis keeps it.
+// What the report AI may know about the person: age, gender, active
+// conditions, active medicines from HealthProfile. No name. null when there is
+// no profile or it can't be read (the analysis then runs without it).
+async function reportPatientContext(userId) {
+  try {
+    const hp = await require('../modules/health-profile/models/HealthProfile')
+      .findOne({ user: userId }).select('basic conditions medications').lean();
+    if (!hp) return null;
+    const { ageFrom } = require('../modules/health-profile/services/profileFacts');
+    const names = (list, pick) => (list?.items || []).filter(pick).map((i) => String(i.name || '').trim()).filter(Boolean).slice(0, 10);
+    return {
+      age: ageFrom(hp.basic),
+      gender: hp.basic?.gender || null,
+      conditions: names(hp.conditions, (c) => c.status !== 'resolved'),
+      medicines: names(hp.medications, (m) => m.active !== false),
+    };
+  } catch (err) {
+    console.error(`[BG] patient context unavailable for ${userId}: ${err.message}`);
+    return null;
+  }
+}
+
+// Values the AI may have misread (labValueCheck). The jump check compares with
+// the user's earlier OWN reports only. Answers already given (re-analysis)
+// stay. Never throws: a failed check leaves the values unchecked, as before.
+async function checkReportValues(userId, report, extractedText) {
+  try {
+    const { checkValues } = require('../modules/health-profile/services/labValueCheck');
+    const previous = new Map();
+    if (isOwnReport(report)) {
+      const earlier = await HealthReport.find({
+        user: userId, _id: { $ne: report._id }, status: 'completed', ...OWN_REPORT_FILTER,
+      }).sort({ reportDate: -1, createdAt: -1 }).limit(10).select('aiAnalysis.metrics valueChecks').lean();
+      for (const r of earlier) {
+        const suspect = new Set((r.valueChecks || []).filter((c) => c.status === 'suspect').map((c) => c.key));
+        for (const [name, m] of Object.entries(r.aiAnalysis?.metrics || {})) {
+          const key = canonicalMetricName(name);
+          const value = Number(String(m?.value ?? '').replace(/,/g, ''));
+          if (key && !suspect.has(key) && !previous.has(key) && Number.isFinite(value)) previous.set(key, { value, unit: m?.unit || '' });
+        }
+      }
+    }
+    const answered = (report.valueChecks || []).filter((c) => c.status !== 'suspect');
+    // Re-analysis: a value the user corrected wins over the AI's new reading.
+    for (const c of answered) {
+      const m = c.status === 'corrected' && report.aiAnalysis?.metrics?.[c.name];
+      if (m) m.value = c.correctedValue;
+    }
+    const found = checkValues(report.aiAnalysis?.metrics || {}, { extractedText: extractedText || '', previous })
+      .filter((c) => !answered.some((a) => a.key === c.key));
+    return [...answered, ...found.map((c) => ({ ...c, status: 'suspect' }))];
+  } catch (err) {
+    console.error(`[BG] value check failed for report ${report._id}: ${err.message}`);
+    return report.valueChecks || [];
+  }
+}
+
+// Never throws: a failed check must not fail the upload; then the user is asked.
+async function decideOwner(userDoc, report) {
+  if (report.owner?.decidedBy === 'user') return report.owner;
+  try {
+    const hp = await require('../modules/health-profile/models/HealthProfile')
+      .findOne({ user: userDoc._id }).select('basic.dateOfBirth basic.age basic.gender').lean();
+    const { verdict, reasons } = reportOwnership(report, { userName: userDoc.name, hp });
+    return { verdict, reasons, decidedBy: 'auto', decidedAt: new Date() };
+  } catch (err) {
+    console.error(`[BG] owner check failed for report ${report._id}: ${err.message}`);
+    return { verdict: 'needs_confirmation', reasons: ['check_failed'], decidedBy: 'auto', decidedAt: new Date() };
+  }
+}
+
+// "Has a doctor told you that you have diabetes?" questions for this own report
+// (labProfileSuggestions). Run after labFindings is rebuilt. Keeps answers
+// already given (re-analysis); a key the user said "no" to in the last 180
+// days is not asked again. Never throws.
+async function attachProfileSuggestions(userId, report) {
+  try {
+    const { suggestionsFor, DECLINE_SNOOZE_DAYS } = require('../modules/health-profile/services/labProfileSuggestions');
+    const since = new Date(Date.now() - DECLINE_SNOOZE_DAYS * 86400000);
+    const [hp, declined] = await Promise.all([
+      require('../modules/health-profile/models/HealthProfile').findOne({ user: userId }).select('labFindings conditions').lean(),
+      HealthReport.find({ user: userId, _id: { $ne: report._id }, profileSuggestions: { $elemMatch: { status: 'declined', answeredAt: { $gte: since } } } })
+        .select('profileSuggestions').lean(),
+    ]);
+    if (!hp) return;
+    const declinedKeys = declined.flatMap((r) => r.profileSuggestions.filter((s) => s.status === 'declined').map((s) => s.key));
+    const kept = (report.profileSuggestions || []).filter((s) => s.status !== 'pending');
+    const fresh = suggestionsFor(hp, report._id, { declinedKeys }).filter((s) => !kept.some((k) => k.key === s.key));
+    const next = [...kept, ...fresh.map((s) => ({ ...s, status: 'pending' }))];
+    await HealthReport.updateOne({ _id: report._id }, { $set: { profileSuggestions: next } });
+  } catch (err) {
+    console.error(`[BG] profile suggestions failed for report ${report._id}: ${err.message}`);
+  }
+}
+
+// Score, long-term score and auto-comparison: run for the user's own report,
+// on upload or when the user confirms "this is mine".
+// The user's earlier own reports with test values, for comparisons.
+async function compareOwnReport(userId, report) {
+  const { compareWithEarlier } = require('../modules/health-profile/services/reportCompare');
+  const earlier = await HealthReport.find({
+    user: userId, _id: { $ne: report._id }, status: 'completed', ...OWN_REPORT_FILTER,
+  }).sort({ reportDate: -1, createdAt: -1 }).limit(30).select('reportType reportDate createdAt aiAnalysis.metrics valueChecks').lean();
+  return compareWithEarlier(report.toObject ? report.toObject() : report, earlier);
+}
+
+// Stored / sent comparison shape. Keeps the old field names (overallTrend,
+// metricChanges, sharedMetricCount) so existing app screens keep working.
+const comparisonData = (r) => ({
+  overallTrend: r.overallTrend,
+  improvedCount: r.improvedCount,
+  worsenedCount: r.worsenedCount,
+  sameCount: r.sameCount,
+  sharedMetricCount: r.sharedMetricCount,
+  metricChanges: r.markers,
+});
+
+async function applyOwnReportEffects(userId, updatedReport) {
+  await User.updateOne({ _id: userId }, { $set: { 'healthMetrics.lastCheckup': new Date() } });
+
+  // Auto-comparison, test by test (reportCompare): each test against the last
+  // reading of the same test in the user's earlier own reports, whatever those
+  // reports were called (thyroid -> CBC -> thyroid). Same engine as
+  // GET /reports/:id/compare, so both always agree (4 Dec).
+  try {
+    const result = await compareOwnReport(userId, updatedReport);
+    if (result && result.sharedMetricCount > 0) {
+      updatedReport.comparison = {
+        previousReportId: result.latestPreviousReport._id,
+        previousReportDate: result.latestPreviousReport.reportDate || result.latestPreviousReport.createdAt,
+        data: comparisonData(result),
+      };
+    } else {
+      updatedReport.comparison = undefined;
+    }
+    await updatedReport.save();
+  } catch (e) { console.warn('Comparison failed:', e.message); }
+}
 
 /**
  * 🚀 BACKGROUND ANALYSIS PROCESSOR
@@ -89,7 +243,8 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
       }
     }
 
-    aiAnalysis = await analyzeHealthReport(extractedText, userDoc, {
+    // The AI gets the user's age / gender / conditions / medicines, never the name (4 Dec).
+    aiAnalysis = await analyzeHealthReport(extractedText, { _id: userDoc._id, patientContext: await reportPatientContext(userDoc._id) }, {
       buffer: dataBuffer,
       mimetype: fileMimetype
     }, 'general', {
@@ -138,6 +293,9 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     if (Number.isFinite(parsedAge) && parsedAge > 0 && parsedAge < 130) updatedReport.patientAge = parsedAge;
     if (aiAnalysis.patientGender) updatedReport.patientGender = String(aiAnalysis.patientGender).trim();
 
+    updatedReport.owner = await decideOwner(userDoc, updatedReport);
+    updatedReport.valueChecks = await checkReportValues(userId, updatedReport, extractedText); // misread numbers
+
     updatedReport.markModified('aiAnalysis');
     await updatedReport.save();
 
@@ -147,118 +305,27 @@ async function processReportInternal(userId, reportId, fileMimetype, extractedTe
     // report didn't change the user's Health DNA until the next day.
     await invalidateUserHealthCache(userId);
 
-    // Instant Report Score — recompute the composite Long-Term Health Score
-    // the moment analysis finishes, so the user sees an updated number
-    // same-second instead of waiting for the weekly cycle.
-    require('../utils/scoreRecompute').triggerLongTermScoreRecompute(userId);
-
-    // Update User Score
-    if (aiAnalysis.healthScore) {
-      await User.findByIdAndUpdate(userId, {
-        'healthMetrics.healthScore': aiAnalysis.healthScore,
-        'healthMetrics.lastCheckup': new Date()
-      });
+    // Whose report? Only the user's own report changes their score,
+    // comparison and diet plan; anything else waits for the user (3 Dec).
+    if (isOwnReport(updatedReport)) {
+      await applyOwnReportEffects(userId, updatedReport);
+      await rebuildLabFindingsSafe(userId); // out-of-range markers -> HealthProfile.labFindings
+      await attachProfileSuggestions(userId, updatedReport); // "diabetes add karein?" questions
     }
-
-    // Auto-Comparison.
-    //
-    // This used to match the previous report on an exact `reportType` string —
-    // but `reportType` is overwritten a few lines above with the AI-detected
-    // `documentType`, which drifts freely between uploads of the SAME panel
-    // ("Essential Health Check Panel" / "Health Checkup" / "Blood Test"). The
-    // lookup therefore almost never matched and comparisons silently never
-    // fired. Match on the stable `category` enum instead, then pick the
-    // candidate that actually shares the most markers.
-    try {
-      const candidates = await HealthReport.find({
-        user: userId,
-        category: updatedReport.category,
-        _id: { $ne: reportId },
-        status: 'completed',
-        createdAt: { $lt: updatedReport.createdAt }
-      }).sort({ createdAt: -1 }).limit(20);
-
-      const currentMetrics = updatedReport.aiAnalysis?.metrics || {};
-      const currentKeys = new Set(Object.keys(currentMetrics).map(canonicalMetricName));
-
-      // Canonicalise both sides at read time so reports saved before metric
-      // normalisation existed still match.
-      let prev = null;
-      let sharedKeys = [];
-      for (const candidate of candidates) {
-        const keys = Object.keys(candidate.aiAnalysis?.metrics || {}).map(canonicalMetricName);
-        const shared = keys.filter(k => currentKeys.has(k));
-        if (shared.length > sharedKeys.length) {
-          prev = candidate;
-          sharedKeys = shared;
-        }
-      }
-
-      // Require real overlap — comparing a lipid panel against a thyroid panel
-      // because both are `lab_report` would be worse than not comparing at all.
-      if (prev && prev.aiAnalysis && sharedKeys.length >= 2) {
-        const currentScore  = updatedReport.aiAnalysis?.healthScore || 0;
-        const previousScore = prev.aiAnalysis?.healthScore || 0;
-        const diff = currentScore - previousScore;
-        const overallTrend = diff > 3 ? 'improving' : diff < -3 ? 'declining' : 'stable';
-
-        // Per-marker deltas, now that shared markers are reliably identifiable.
-        const prevMetrics = {};
-        for (const [rawName, metric] of Object.entries(prev.aiAnalysis?.metrics || {})) {
-          prevMetrics[canonicalMetricName(rawName)] = metric;
-        }
-
-        const metricChanges = [];
-        for (const key of sharedKeys) {
-          const currentValue  = Number(currentMetrics[key]?.value);
-          const previousValue = Number(prevMetrics[key]?.value);
-          if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue)) continue;
-
-          const delta = currentValue - previousValue;
-          metricChanges.push({
-            name: key,
-            unit: currentMetrics[key]?.unit || prevMetrics[key]?.unit || '',
-            currentValue,
-            previousValue,
-            delta: Number(delta.toFixed(4)),
-            percentChange: previousValue !== 0 ? Number(((delta / Math.abs(previousValue)) * 100).toFixed(1)) : null,
-            currentStatus:  currentMetrics[key]?.status || null,
-            previousStatus: prevMetrics[key]?.status || null,
-          });
-        }
-
-        updatedReport.comparison = {
-          previousReportId:   prev._id,
-          previousReportDate: prev.createdAt,
-          data: {
-            overallTrend,
-            scoreDiff:     diff,
-            currentScore,
-            previousScore,
-            sharedMetricCount: sharedKeys.length,
-            metricChanges,
-          }
-        };
-        await updatedReport.save();
-      }
-    } catch (e) { console.warn('Comparison failed:', e.message); }
 
     // Email Notification
     try { await emailService.sendReportAnalysisComplete(userDoc.email, userDoc.name, reportId); }
     catch (e) { console.warn('Email failed:', e.message); }
 
-    // FCM Push Notification
-    sendToUser(userId, {
-      title: 'Report Analysis Complete',
-      body: 'Your health report has been analyzed. Tap to view your results.',
-      data: { type: 'report_ready', actionUrl: `/reports/${reportId}` }
-    }).catch(e => console.warn('FCM report notification failed:', e.message));
+    // FCM Push Notification — "{marker} needs attention" if anything is out of
+    // range, otherwise "Your report is decoded". Never throws.
+    require('../services/lifecycleNotificationService').notifyReportReady(userId, updatedReport);
 
     // 🚀 Auto-trigger diet plan generation after successful report analysis
     try {
       const PersonalizedDietPlan = require('../models/PersonalizedDietPlan');
       const existingPlan = await PersonalizedDietPlan.findOne({ userId, isActive: true, status: 'completed' });
-      if (!existingPlan) {
+      if (!existingPlan && isOwnReport(updatedReport)) {
         const isVercel = !!(process.env.VERCEL || process.env.VERCEL_ID);
         if (isVercel) {
           // On Vercel: dispatch diet as separate QStash job (setImmediate is unreliable on serverless)
@@ -379,7 +446,7 @@ exports.uploadReport = async (req, res) => {
       isPastReport,
       isPrescription,
       reportDate: req.body.reportDate ? new Date(req.body.reportDate) : new Date(),
-      aiAnalysis: { summary: 'Analysis in progress...', healthScore: 0 }
+      aiAnalysis: { summary: 'Analysis in progress...' }
     };
 
     // Add prescription details if it's a prescription
@@ -474,10 +541,10 @@ exports.getReports = async (req, res) => {
     );
 
     // Add isAnalyzedReport flag for frontend (HealthReport documents are always analyzed)
-    const reportsWithFlag = reports.map(r => ({
-      ...r.toObject(),
-      isAnalyzedReport: true
-    }));
+    const reportsWithFlag = reports.map(r => {
+      const o = r.toObject();
+      return { ...o, aiAnalysis: withoutScore(o.aiAnalysis), owner: o.owner?.verdict ? o.owner : { verdict: 'self' }, isAnalyzedReport: true };
+    });
 
     // Failed reports are now retained rather than deleted (a transient AI error
     // used to destroy the upload). They are surfaced in their own key so the
@@ -522,6 +589,8 @@ exports.getReportById = async (req, res) => {
     const rawUrl = reportObj.originalFile?.cloudinaryUrl || reportObj.originalFile?.path;
     const reportWithFlag = {
       ...reportObj,
+      aiAnalysis: withoutScore(reportObj.aiAnalysis),
+      owner: reportObj.owner?.verdict ? reportObj.owner : { verdict: 'self' },
       isAnalyzedReport: true,
       signedFileUrl: rawUrl ? cloudinary.generateSignedUrl(rawUrl) : null,
     };
@@ -535,7 +604,7 @@ exports.getReportById = async (req, res) => {
 exports.getReportStatus = async (req, res) => {
   try {
     const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id })
-      .select('status aiAnalysis.summary aiAnalysis.healthScore reportType createdAt');
+      .select('status aiAnalysis.summary reportType createdAt owner profileSuggestions valueChecks');
     if (!report) return res.status(404).json({ message: 'Report not found' });
 
     // 🔧 AUTO-RECOVER: If report stuck in 'processing' for >10 minutes, mark as failed
@@ -552,7 +621,6 @@ exports.getReportStatus = async (req, res) => {
           id: report._id,
           status: 'failed',
           reportType: report.reportType,
-          healthScore: 0,
           summary: 'Analysis timed out. Please delete this report and re-upload to try again.',
           createdAt: report.createdAt
         });
@@ -563,8 +631,10 @@ exports.getReportStatus = async (req, res) => {
       id: report._id,
       status: report.status,
       reportType: report.reportType,
-      healthScore: report.aiAnalysis?.healthScore || 0,
       summary: report.aiAnalysis?.summary || '',
+      owner: report.owner?.verdict || 'self', // 'needs_confirmation' -> app asks "Is this your report?"
+      profileSuggestions: (report.profileSuggestions || []).filter((s) => s.status === 'pending'), // "Has a doctor told you ...?"
+      valueChecks: (report.valueChecks || []).filter((c) => c.status === 'suspect'), // "Please check this value"
       createdAt: report.createdAt
     });
   } catch (error) {
@@ -572,23 +642,23 @@ exports.getReportStatus = async (req, res) => {
   }
 };
 
+// Test-by-test comparison with the user's earlier own reports (4 Dec): no AI
+// call, the same engine as the comparison saved after upload. Each test
+// against its own last reading, whatever the earlier report was called.
 exports.compareWithPrevious = async (req, res) => {
   try {
     const currentReport = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
     if (!currentReport) return res.status(404).json({ message: 'Report not found' });
-    const previousReport = await HealthReport.findOne({
-      user: req.user._id,
-      reportType: currentReport.reportType,
-      _id: { $ne: currentReport._id },
-      status: 'completed',
-      createdAt: { $lt: currentReport.createdAt }
-    }).sort({ createdAt: -1 });
-    if (!previousReport) return res.status(404).json({ message: 'No previous report found for comparison' });
-    const comparison = await compareReports(currentReport, previousReport, req.user.profile);
+    if (!isOwnReport(currentReport)) {
+      return res.status(409).json({ code: 'NOT_OWN_REPORT', message: "Only your own reports are compared" });
+    }
+    const result = await compareOwnReport(req.user._id, currentReport);
+    if (!result.sharedMetricCount) return res.status(404).json({ message: 'No previous report found for comparison' });
+    const prev = result.latestPreviousReport;
     res.json({
-      comparison,
-      currentReport: { _id: currentReport._id, reportType: currentReport.reportType, createdAt: currentReport.createdAt, healthScore: currentReport.aiAnalysis?.healthScore },
-      previousReport: { _id: previousReport._id, reportType: previousReport.reportType, createdAt: previousReport.createdAt, healthScore: previousReport.aiAnalysis?.healthScore }
+      comparison: comparisonData(result),
+      currentReport: { _id: currentReport._id, reportType: currentReport.reportType, createdAt: currentReport.createdAt, reportDate: currentReport.reportDate },
+      previousReport: { _id: prev._id, reportType: prev.reportType, createdAt: prev.createdAt, reportDate: prev.reportDate },
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -615,15 +685,15 @@ exports.chatAboutReport = async (req, res) => {
 exports.getHealthHistory = async (req, res) => {
   try {
     const { reportType } = req.query;
-    const filter = { user: req.user._id, status: 'completed' };
+    const filter = { user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER };
     if (reportType) filter.reportType = reportType;
     const reports = await HealthReport.find(filter)
-      .select('reportType createdAt aiAnalysis.healthScore aiAnalysis.metrics aiAnalysis.keyFindings')
+      .select('reportType createdAt aiAnalysis.metrics aiAnalysis.keyFindings')
       .sort({ createdAt: -1 }).limit(20);
     const grouped = {};
     reports.forEach(r => {
       if (!grouped[r.reportType]) grouped[r.reportType] = [];
-      grouped[r.reportType].push({ _id: r._id, date: r.createdAt, healthScore: r.aiAnalysis?.healthScore, metrics: r.aiAnalysis?.metrics, keyFindings: r.aiAnalysis?.keyFindings });
+      grouped[r.reportType].push({ _id: r._id, date: r.createdAt, metrics: r.aiAnalysis?.metrics, keyFindings: r.aiAnalysis?.keyFindings });
     });
     res.json({ history: grouped, totalReports: reports.length });
   } catch (error) {
@@ -648,11 +718,11 @@ exports.getHealthTrends = async (req, res) => {
       return res.json(cached);
     }
 
-    const filter = { user: req.user._id, status: 'completed', 'aiAnalysis.healthScore': { $gt: 0 } };
+    const filter = { user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER };
     if (reportType) filter.reportType = reportType;
 
     const reports = await HealthReport.find(filter)
-      .select('reportType createdAt aiAnalysis.healthScore aiAnalysis.metrics')
+      .select('reportType createdAt aiAnalysis.metrics')
       .sort({ createdAt: 1 })
       .limit(50)
       .lean();
@@ -661,13 +731,7 @@ exports.getHealthTrends = async (req, res) => {
       return res.json({ healthScoreTrend: [], metricTrends: {}, availableMetrics: [] });
     }
 
-    // Health score over time
-    const healthScoreTrend = reports.map(r => ({
-      date: r.createdAt,
-      score: r.aiAnalysis?.healthScore || 0,
-      reportId: r._id,
-      reportType: r.reportType
-    }));
+    const healthScoreTrend = []; // reports no longer have a score (3 Dec); key kept for old app builds
 
     // Collect all metric keys across all reports, canonicalised.
     //
@@ -701,7 +765,6 @@ exports.getHealthTrends = async (req, res) => {
             status: m.status || 'normal',
             normalRange: m.normalRange || '',
             reportId: r._id,
-            healthScore: r.aiAnalysis?.healthScore || 0
           });
         }
       });
@@ -774,7 +837,7 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
       FoodLog.find({ userId: reqUser._id, timestamp: { $gte: targetDate, $lt: tomorrow } }).select('-imageUrl -imageUrls').lean(), // food photos are never shown
       NutritionSummary.findOne({ userId: reqUser._id, date: targetDate }).lean(),
       NutritionSummary.find({ userId: reqUser._id, date: { $gte: ninetyDaysAgo, $lte: targetDate } }).sort({ date: 1 }).lean(),
-      User.findById(reqUser._id).select('alcoholLog smokeLog profile.lifestyle profile.age').lean(),
+      User.findById(reqUser._id).select('alcoholLog smokeLog profile.lifestyle profile.age').lean().then(withProfile),
       // Connection status only now — the actual day-by-day numbers live in
       // DailyActivityMetric/SleepSession below, not the legacy embedded arrays
       // here (those can carry duplicate/stale per-device entries for the same
@@ -795,8 +858,8 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
     // Process reports
     const processingReport = reports.find(r => r.status === 'processing');
     const completedReports = reports.filter(r => r.status === 'completed');
-    const healthScores = completedReports.map(r => ({ date: r.createdAt, score: r.aiAnalysis?.healthScore || 0, type: r.reportType })).reverse();
-    const latestReport = completedReports[0];
+    const healthScores = []; // reports no longer have a score (3 Dec); key kept for old app builds
+    const latestReport = completedReports.find(isOwnReport); // family reports never drive the dashboard
     const reportTypeCounts = {};
     reports.forEach(r => { reportTypeCounts[r.reportType] = (reportTypeCounts[r.reportType] || 0) + 1; });
     const latestComparison = latestReport?.comparison?.data
@@ -897,9 +960,10 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
     // reqUser is already a plain object (protect uses .lean()), so no toObject().
     // `nutritionGoal` is replaced: a lean read still carries the old stored field until the migration unsets it.
     const { password, __v, nutritionGoal: _staleNutritionGoal, ...trimmedUser } = reqUser;
+    if (trimmedUser.healthMetrics) { const { healthScore: _oldReportScore, ...hm } = trimmedUser.healthMetrics; trimmedUser.healthMetrics = hm; }
     const dashboardData = {
       user: { ...trimmedUser, nutritionGoal },
-      healthScores, latestAnalysis: latestReport?.aiAnalysis, latestReportId: latestReport?._id, processingReport, latestComparison,
+      healthScores, latestAnalysis: withoutScore(latestReport?.aiAnalysis), latestReportId: latestReport?._id, processingReport, latestComparison,
       totalReports, recentReports: reports.slice(0, 5), reportTypeCounts, history,
       // null here means "no device/manual reading today" — distinct from a
       // genuine, logged zero. hasWearableConnected lets the UI choose copy
@@ -910,7 +974,8 @@ async function buildDashboardData(reqUser, userId, cacheKey) {
       goals: {
         steps: getStepGoal(userWithLogs).goalSteps,
         sleep: getSleepGoal(userWithLogs).goalHours,
-        water: userWithLogs?.profile?.lifestyle?.waterGoalMl || 2000, // ml — directly comparable to history[].water / nutritionData.waterIntake, no glass conversion needed
+        water: await require('../modules/health-profile/services/goalReader').loadWaterTargets(reqUser._id)
+          .then((w) => (w ? w.goalMl : (userWithLogs?.profile?.lifestyle?.waterGoalMl || 2000))), // HealthProfile (waterTargets); null = doctor's fluid limit // ml — directly comparable to history[].water / nutritionData.waterIntake, no glass conversion needed
         weight: nutritionGoal?.targetWeight || 70, calories: calorieGoal, protein: nutritionGoal?.proteinGoal || 150, carbs: nutritionGoal?.carbsGoal || 200, fats: nutritionGoal?.fatGoal || 65
       },
       alcoholToday: alcoholSummary.today, alcoholTodayUnits: alcoholSummary.todayUnits,
@@ -953,12 +1018,149 @@ exports.getMetricInfo = async (req, res) => {
   }
 };
 
+/**
+ * PATCH /reports/:id/owner  { owner: 'self' | 'family' | 'other', relation?, memberName? }
+ * The user's answer to "Is this your report?" (3 Dec). 'self' applies the
+ * score + comparison now; 'family' / 'other' takes the report out of the
+ * user's own score and comparisons (also when it was auto-taken as theirs).
+ */
+const OWNER_RELATIONS = ['father', 'mother', 'spouse', 'child', 'sibling', 'grandparent', 'other_family'];
+exports.setReportOwner = async (req, res) => {
+  try {
+    const { owner, relation, memberName } = req.body || {};
+    if (!['self', 'family', 'other'].includes(owner)) {
+      return res.status(400).json({ success: false, code: 'INVALID_OWNER', message: "owner must be 'self', 'family' or 'other'" });
+    }
+    if (owner === 'family' && relation && !OWNER_RELATIONS.includes(relation)) {
+      return res.status(400).json({ success: false, code: 'INVALID_RELATION', message: `relation must be one of: ${OWNER_RELATIONS.join(', ')}` });
+    }
+    const name = owner === 'family' && typeof memberName === 'string' ? memberName.trim().slice(0, 80) : undefined;
+
+    const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
+
+    const wasOwn = isOwnReport(report);
+    report.owner = {
+      verdict: owner,
+      reasons: report.owner?.reasons || [],
+      relation: owner === 'family' ? (relation || 'other_family') : undefined,
+      memberName: name || undefined,
+      decidedBy: 'user',
+      decidedAt: new Date(),
+    };
+    if (owner !== 'self') report.comparison = undefined;
+    await report.save();
+
+    const userId = req.user._id;
+    if (owner === 'self' && report.status === 'completed' && !wasOwn) {
+      await applyOwnReportEffects(userId, report);
+    }
+    if (owner === 'self' ? !wasOwn : wasOwn) await rebuildLabFindingsSafe(userId);
+    // Questions belong to the user's own report only.
+    if (owner === 'self' && !wasOwn && report.status === 'completed') await attachProfileSuggestions(userId, report);
+    if (owner !== 'self') await HealthReport.updateOne({ _id: report._id }, { $pull: { profileSuggestions: { status: 'pending' } } });
+    if (owner !== 'self' && wasOwn) {
+      // Undo: comparisons that used this report.
+      await HealthReport.updateMany({ user: userId, 'comparison.previousReportId': report._id }, { $unset: { comparison: 1 } });
+    }
+    await invalidateUserHealthCache(userId);
+    cache.delete(`reports:${userId}`);
+    cache.delete(`dashboard:${userId}`);
+
+    const fresh = await HealthReport.findById(report._id).select('owner comparison').lean();
+    res.json({ success: true, owner: fresh.owner, comparison: fresh.comparison || null });
+  } catch (error) {
+    console.error('setReportOwner failed:', error.message);
+    res.status(500).json({ success: false, message: 'Could not update report owner' });
+  }
+};
+
+/**
+ * POST /reports/:id/profile-suggestions/:key  { answer: 'yes' | 'no', option? }
+ * The user's answer to "Has a doctor told you that you have diabetes?" (4 Dec).
+ * "yes" adds the picked condition to HealthProfile (ProfileWriteService,
+ * source 'report'); "no" adds nothing and the same key is not asked for 180 days.
+ * Answered once: a second answer gets 409.
+ */
+exports.answerProfileSuggestion = async (req, res) => {
+  try {
+    // Same code as the AI coach chat (health-profile/services/doctorQuestions, 8 Dec).
+    const dq = require('../modules/health-profile/services/doctorQuestions');
+    const out = await dq.answerReportSuggestion(req.user._id, req.params.id, req.params.key, req.body || {});
+    if (out.status !== 200) {
+      return res.status(out.status).json({ success: false, code: out.code, message: out.message, ...(out.suggestion ? { suggestion: out.suggestion } : {}) });
+    }
+    // A "yes" here also closes the same question raised by home readings.
+    if ((req.body || {}).answer === 'yes') await dq.closeCovered(req.user._id);
+    res.json({ success: true, suggestion: out.suggestion });
+  } catch (error) {
+    console.error('answerProfileSuggestion failed:', error.message);
+    res.status(error.status === 400 ? 400 : 500).json({ success: false, message: error.status === 400 ? error.message : 'Could not save your answer' });
+  }
+};
+
+/**
+ * POST /reports/:id/value-checks/:key  { action: 'confirm' | 'correct', value? }
+ * The user's answer to "Please check this value" (4 Dec). 'confirm' = the AI
+ * read it right; 'correct' = the user types the value on the report. Either
+ * way the value is then used: lab findings, condition questions and the
+ * comparison are rebuilt.
+ */
+exports.answerValueCheck = async (req, res) => {
+  try {
+    const { action } = req.body || {};
+    if (!['confirm', 'correct'].includes(action)) {
+      return res.status(400).json({ success: false, code: 'INVALID_ACTION', message: "action must be 'confirm' or 'correct'" });
+    }
+    const value = Number(req.body.value);
+    if (action === 'correct' && !(Number.isFinite(value) && value >= 0 && value < 1e7)) {
+      return res.status(400).json({ success: false, code: 'INVALID_VALUE', message: 'value must be a number' });
+    }
+    const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
+    const check = (report.valueChecks || []).find((c) => c.key === req.params.key);
+    if (!check) return res.status(404).json({ success: false, code: 'CHECK_NOT_FOUND', message: 'No such value to check on this report' });
+    if (check.status !== 'suspect') return res.status(409).json({ success: false, code: 'ALREADY_ANSWERED', message: 'Already answered', check });
+
+    check.status = action === 'confirm' ? 'confirmed' : 'corrected';
+    check.answeredAt = new Date();
+    if (action === 'correct') {
+      check.correctedValue = value;
+      const metric = report.aiAnalysis?.metrics?.[check.name];
+      if (metric) {
+        metric.value = value;
+        // The AI's high / low was for the misread number: recompute from the printed range.
+        const { rangeOf, statusOf } = require('../modules/health-profile/services/labFindings');
+        if (rangeOf(metric.normalRange)) metric.status = statusOf(metric, value);
+        report.markModified('aiAnalysis');
+      }
+    }
+    report.markModified('valueChecks');
+    await report.save();
+
+    const userId = req.user._id;
+    if (isOwnReport(report)) {
+      await rebuildLabFindingsSafe(userId);
+      await attachProfileSuggestions(userId, report);
+      await applyOwnReportEffects(userId, report); // comparison now includes this value
+    }
+    await invalidateUserHealthCache(userId);
+    cache.delete(`reports:${userId}`);
+    const fresh = await HealthReport.findById(report._id).select('valueChecks profileSuggestions').lean();
+    res.json({ success: true, check: fresh.valueChecks.find((c) => c.key === check.key), profileSuggestions: (fresh.profileSuggestions || []).filter((s) => s.status === 'pending') });
+  } catch (error) {
+    console.error('answerValueCheck failed:', error.message);
+    res.status(500).json({ success: false, message: 'Could not save your answer' });
+  }
+};
+
 exports.deleteReport = async (req, res) => {
   try {
     const report = await HealthReport.findOne({ _id: req.params.id, user: req.user._id });
     if (!report) return res.status(404).json({ message: 'Report not found' });
     if (report.originalFile?.path && fs.existsSync(report.originalFile.path)) fs.unlinkSync(report.originalFile.path);
     await HealthReport.deleteOne({ _id: req.params.id });
+    if (isOwnReport(report)) await rebuildLabFindingsSafe(req.user._id); // its markers leave HealthProfile too
     const uid = req.user._id.toString();
     cache.delete(`reports:${uid}`);
     cache.delete(userKeys(uid).chatReports);
@@ -993,7 +1195,7 @@ exports.aiChat = async (req, res) => {
     }
 
     const finalHistory = conversationHistory || chatHistory || [];
-    const latestReport = await HealthReport.findOne({ user: req.user._id, status: 'completed' }).sort({ createdAt: -1 });
+    const latestReport = await HealthReport.findOne({ user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 });
     const systemPrompt = `Helpful health awareness assistant for ${req.user.name}. Context from latest report: ${latestReport?.aiAnalysis?.summary || 'None'}. Reply in plain text only — no markdown, no asterisks, no hashtags.`;
 
     const { makeAnthropicRequest, CLAUDE_HAIKU_MODEL } = require('../services/aiService');
@@ -1053,7 +1255,7 @@ exports.getChallengeData = async (req, res) => {
 
 exports.getReportComparison = async (req, res) => {
   try {
-    const reports = await HealthReport.find({ user: req.user._id, status: 'completed' }).sort({ createdAt: -1 }).limit(10);
+    const reports = await HealthReport.find({ user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }).limit(10);
     if (reports.length === 0) return res.json({ hasData: false });
     res.json({ hasData: true, reports });
   } catch (error) {
@@ -1096,7 +1298,7 @@ exports.getHealthDNA = async (req, res) => {
 
     // 1. Gather all data
     const [reports, vitals, nutrition] = await Promise.all([
-      HealthReport.find({ user: req.user._id, status: 'completed' }).sort({ createdAt: -1 }),
+      HealthReport.find({ user: req.user._id, status: 'completed', ...OWN_REPORT_FILTER }).sort({ createdAt: -1 }),
       HealthMetric.find({ userId: req.user._id }).sort({ recordedAt: -1 }).limit(10),
       NutritionSummary.find({ userId: req.user._id }).sort({ date: -1 }).limit(7)
     ]);
@@ -1386,3 +1588,6 @@ exports.getReportFileUrl = async (req, res) => {
   }
 };
 
+
+// For tests: the background analysis, with the AI call stubbed by the test.
+exports._processReportInternal = processReportInternal;

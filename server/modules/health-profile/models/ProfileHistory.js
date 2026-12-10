@@ -9,7 +9,7 @@ const profileHistorySchema = new mongoose.Schema({
     field: { type: String, required: true },      // e.g. "body.weightKg", "allergies"
     action: {
         type: String,
-        enum: ['create', 'set', 'add_item', 'update_item', 'remove_item', 'mark_none', 'undo'],
+        enum: ['create', 'set', 'add_item', 'update_item', 'remove_item', 'mark_none', 'undo', 'recalculate'],
         required: true,
     },
     itemId: { type: mongoose.Schema.Types.ObjectId }, // for list item actions

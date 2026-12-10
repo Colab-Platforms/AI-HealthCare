@@ -8,102 +8,44 @@ const {
   processUserDay,
   getUsersWithDataOn,
   hasFailures,
-  ensureInsight,
-  getLatestSleepNightDateKey,
-  getLatestActivityDateKey,
-  getLatestOverallDateKey,
-  findStaleInsights,
   istDateKey,
   shiftDateKey,
 } = require('../services/dailyInsightService');
 
+const { scheduleInsightRefresh, runTodayRefresh, isRefreshPending } = require('../services/insightRefreshQueue');
+
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Both 'sleep' and 'fitness' normally describe sourceDate = insightDate - 1
-// (last night's cron run), but their matching screen (the Sleep ring, the
-// Activity ring) always shows the user's LATEST actual data — which can
-// already be dated `insightDate` itself (a completed night once they wake
-// and sync; today's steps-so-far for activity). Left alone, the insight
-// card then contradicts the ring shown right above it. This detects that
-// and refreshes on the spot instead of waiting for tonight's cron.
-async function refreshIfStale(insights, insightType, insightDate, userId, getLatestDateKey) {
-  try {
-    const latestDate = await getLatestDateKey(userId);
-    const cached = insights.find((i) => i.insightType === insightType);
-    const isStale = latestDate === insightDate && (!cached || cached.sourceDate !== insightDate);
-    if (!isStale) return insights;
-    const fresh = await ensureInsight(userId, insightType, insightDate, { force: true, sameDay: true });
-    if (!fresh) return insights;
-    return [...insights.filter((i) => i.insightType !== insightType), fresh];
-  } catch (refreshError) {
-    // Never let the staleness refresh break the whole response — the user
-    // still gets whatever was already cached.
-    console.error(`getTodaysInsights ${insightType} refresh error:`, refreshError.message);
-    return insights;
+// Today's cards are refreshed off the request (each new card is an LLM call,
+// ~2.7 s). 1 Dec: the same queue every log write uses (services/
+// insightRefreshQueue): one run per user at a time, no cooldown (a write in
+// the middle of a run triggers one more round), and only cards whose band
+// changed cost an LLM call. Opening the app is a safety net for a write whose
+// own trigger was lost.
+function triggerBackgroundRefresh(userId) {
+  scheduleInsightRefresh(userId, { reason: 'open' })
+    .catch((err) => console.error('getTodaysInsights background refresh error:', err.message));
+}
+
+// POST /api/insights/internal/refresh-today  (QStash, one call per user)
+// Body: { userId }. 500 only when the run itself failed, so QStash retries it.
+exports.refreshTodayWorker = async (req, res) => {
+  const { userId } = req.body || {};
+  if (!mongoose.isValidObjectId(userId)) {
+    return res.status(400).json({ success: false, message: 'userId is required' });
   }
-}
-
-// Same-day staleness refresh, run AFTER the response is sent. Each
-// ensureInsight here is an LLM call (~2.7s avg); awaiting up to five of them
-// in sequence inside the request is what made the dashboard hang 5-6s. The
-// user now gets the cached insight instantly and the fresh one on next open.
-async function refreshStaleInsights(userId, insightDate) {
-  let insights = await DailyInsight.find({ userId, insightDate })
-    .select('insightType sourceDate dataSnapshot.categories dataSnapshot.promptVersion')
-    .lean();
-
-  insights = await refreshIfStale(insights, 'sleep', insightDate, userId, getLatestSleepNightDateKey);
-  insights = await refreshIfStale(insights, 'fitness', insightDate, userId, getLatestActivityDateKey);
-  insights = await refreshIfStale(insights, 'overall', insightDate, userId, getLatestOverallDateKey);
-
-  // Within-day: regenerate only the types whose category labels changed.
-  const stale = await findStaleInsights(userId, insights);
-  for (const { insightType, sourceDate } of stale) {
-    try {
-      await ensureInsight(userId, insightType, sourceDate, { force: true, sameDay: sourceDate === insightDate });
-    } catch (refreshError) {
-      console.error(`getTodaysInsights ${insightType} category refresh error:`, refreshError.message);
-    }
-  }
-}
-
-// One refresh per user at a time, across Render/Vercel instances, and at
-// most one per cooldown window — the staleness check itself recomputes the
-// day's data, so it shouldn't rerun on every rapid reopen either. The lock
-// TTL covers a worst-case run; on completion it shrinks to the cooldown.
-const REFRESH_LOCK_TTL_MS = 5 * 60 * 1000;
-const REFRESH_COOLDOWN_MS = 2 * 60 * 1000;
-const localRefreshes = new Set();
-
-function triggerBackgroundRefresh(userId, insightDate) {
-  const key = `lock:insight-refresh:${userId}`;
-  (async () => {
-    const redis = getRedisClient();
-    if (redis) {
-      if (await redis.set(key, '1', 'NX', 'PX', REFRESH_LOCK_TTL_MS) !== 'OK') return;
-    } else if (localRefreshes.has(key)) {
-      return;
-    }
-    localRefreshes.add(key);
-    try {
-      await refreshStaleInsights(userId, insightDate);
-    } finally {
-      if (redis) {
-        localRefreshes.delete(key);
-        await redis.pexpire(key, REFRESH_COOLDOWN_MS).catch(() => {});
-      } else {
-        setTimeout(() => localRefreshes.delete(key), REFRESH_COOLDOWN_MS).unref();
-      }
-    }
-  })().catch((err) => console.error('getTodaysInsights background refresh error:', err.message));
-}
+  const outcome = await runTodayRefresh(userId);
+  res.status(outcome.status === 'error' ? 500 : 200).json({ success: outcome.status !== 'error', ...outcome });
+};
 
 // GET /api/insights/today
-// The four insight types written last night for today's IST date.
+// Today's cards, about today only: last night's sleep, this morning's
+// recovery, and the steps / meals / water so far against the user's goals.
+// A card from an older source day is never shown here (1 Dec).
 exports.getTodaysInsights = async (req, res) => {
   try {
     const insightDate = istDateKey();
-    let insights = await DailyInsight.find({ userId: req.user._id, insightDate })
+    let insights = await DailyInsight.find({ userId: req.user._id, insightDate, sourceDate: insightDate })
       .select('-dataSnapshot -model')
       .lean();
 
@@ -118,14 +60,18 @@ exports.getTodaysInsights = async (req, res) => {
     res.json({
       success: true,
       date: insightDate,
-      basedOn: shiftDateKey(insightDate, -1),
+      basedOn: insightDate, // today's data (was the day before until 1 Dec)
       insights,
-      // Empty is a normal state, not an error: a user who logged nothing
-      // yesterday (or joined today) simply has no insight to show yet.
+      // Empty is a normal state, not an error: nothing synced or logged yet
+      // today, or today's cards are being written.
       hasInsights: insights.length > 0,
+      // true = new data came in and a card is being rewritten right now: call
+      // this again in ~3 s (until false, at most ~30 s). Each card carries its
+      // updatedAt, so the app can tell a new card from the old one.
+      refreshing: await isRefreshPending(req.user._id),
     });
 
-    triggerBackgroundRefresh(req.user._id, insightDate);
+    triggerBackgroundRefresh(req.user._id);
   } catch (error) {
     console.error('getTodaysInsights error:', error.message);
     res.status(500).json({ success: false, message: 'Failed to fetch insights' });

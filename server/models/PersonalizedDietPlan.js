@@ -93,7 +93,12 @@ const personalizedDietPlanSchema = new mongoose.Schema({
     dietaryDont: [String],
     hasReports: Boolean,
     lifestyle: { type: mongoose.Schema.Types.Mixed },
-    alcoholSummary: { type: mongoose.Schema.Types.Mixed }
+    alcoholSummary: { type: mongoose.Schema.Types.Mixed },
+    currentMedications: [String],
+    // Health facts the plan was built on (dietHealthFacts snapshot, 4 Dec):
+    // sorted lower-case conditions / medicines / allergies and lab "key|status|value".
+    // Compared with the current profile on read -> staleness HEALTH_CHANGED / NEW_LAB_RESULT.
+    healthSnapshot: { type: mongoose.Schema.Types.Mixed, default: null }
   },
 
   // Lab report insights
@@ -151,6 +156,10 @@ const personalizedDietPlanSchema = new mongoose.Schema({
   }],
 
   avoidSuggestions: [String],
+
+  // Health-profile check at generation (activityGuard/planCheck, 27 Nov):
+  // { checkedAt, fixed: [{ slot, dayIndex, from, to }], remaining: Number }
+  profileCheck: { type: mongoose.Schema.Types.Mixed },
 
   // User feedback
   userRating: {

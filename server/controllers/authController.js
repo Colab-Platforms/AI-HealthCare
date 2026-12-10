@@ -5,8 +5,10 @@ const User = require('../models/User');
 const Doctor = require('../models/Doctor');
 const HealthGoal = require('../models/HealthGoal');
 const healthGoalService = require('../services/healthGoalService');
+const { profileOf, viewOf } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 const cloudinary = require('../services/cloudinary');
 const Otp = require('../models/Otp');
+const phoneOtpService = require('../services/phoneOtpService');
 const { logActivity } = require('../utils/activityLogger');
 const gamificationService = require('../services/gamificationService');
 const RefreshToken = require('../models/RefreshToken');
@@ -428,14 +430,21 @@ exports.verifyGuardianConsentOtp = async (req, res) => {
 
 exports.requestRegistrationOtp = async (req, res) => {
   try {
-    const { name, phone } = req.body;
+    const { name } = req.body;
     const email = req.body.email?.toLowerCase().trim();
     if (!email) return res.status(400).json({ message: 'Email is required' });
 
-    // Check if user already exists (by email or phone)
-    const existingUser = await User.findOne({
-      $or: [{ email }, ...(phone ? [{ phone }] : [])]
-    });
+    // Phone is optional; if given it must be valid (checked here so a bad or
+    // taken number fails before the email code is sent).
+    const hasPhone = req.body.phone != null && String(req.body.phone).trim() !== '';
+    const phone = hasPhone ? phoneOtpService.normalizeIndianMobile(req.body.phone) : null;
+    if (hasPhone && !phone) {
+      return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
+    }
+
+    // Check if user already exists (by email or phone). Phone condition only
+    // when one was given: { phone: null } would match every user without a phone.
+    const existingUser = await User.findOne({ $or: [{ email }, ...(phone ? [{ phone }] : [])] });
     if (existingUser) {
       const conflictField = existingUser.email === email ? 'email' : 'phone number';
       return res.status(400).json({ message: `An account with this ${conflictField} already exists` });
@@ -545,7 +554,7 @@ exports.loginWithPhoneOtp = async (req, res) => {
       email: user.email,
       phone: user.phone,
       role: user.role,
-      profile: user.profile,
+      profile: await profileOf(user), // health facts from HealthProfile
       nutritionGoal: await healthGoalService.getNutritionGoal(user._id), // built from HealthGoal (field removed 26 Nov)
       foodPreferences: user.foodPreferences,
       subscription: user.subscription,
@@ -553,6 +562,8 @@ exports.loginWithPhoneOtp = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -576,72 +587,240 @@ exports.loginWithPhoneOtp = async (req, res) => {
   }
 };
 
-// @desc    Send an OTP to verify/change the logged-in user's phone number
-// @route   POST /api/auth/phone/verify-otp
+// Onboarding phone-verification step (and later phone changes), for a
+// logged-in user: email signup and Google/Apple signup both land here.
+const phoneTakenByOtherAccount = (phone, userId) =>
+  User.findOne({ phone, _id: { $ne: userId } }).select('_id').maxTimeMS(15000);
+
+// @desc    Send an SMS code to verify/change the logged-in user's phone number.
+//          `phone` may be omitted to verify the number already on the account.
+// @route   POST /api/auth/phone/verify-otp   (requires auth)
 exports.requestPhoneVerificationOtp = async (req, res) => {
   try {
-    const { phone } = req.body;
-    const phoneRegex = /^\d{10}$/;
-    if (!phone || !phoneRegex.test(phone)) {
-      return res.status(400).json({ message: 'A valid 10-digit phone number is required' });
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone ?? req.user.phone);
+    if (!phone) {
+      return res.status(400).json({ success: false, code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
+    }
+    if (req.user.isPhoneVerified && req.user.phone === phone) {
+      return res.json({ success: true, alreadyVerified: true, message: 'This phone number is already verified', phone, isPhoneVerified: true });
+    }
+    if (await phoneTakenByOtherAccount(phone, req.user._id)) {
+      return res.status(400).json({ success: false, code: 'PHONE_TAKEN', message: 'This phone number is already linked to another account' });
     }
 
-    const existingUser = await User.findOne({ phone, _id: { $ne: req.user._id } }).maxTimeMS(15000);
-    if (existingUser) {
-      return res.status(400).json({ message: 'This phone number is already linked to another account' });
-    }
-
-    const code = crypto.randomInt(100000, 1000000).toString();
-    await Otp.findOneAndUpdate(
-      { phone },
-      { phone, code, createdAt: Date.now() },
-      { upsert: true, new: true }
-    );
-
-    const smsService = require('../services/smsService');
-    await smsService.sendOtpSms(phone, code);
-
-    res.json({ success: true, message: 'Verification code sent to your phone' });
+    const { resendAfterSeconds } = await phoneOtpService.sendPhoneOtp(phone, phoneOtpService.PURPOSE.VERIFY_PHONE);
+    res.json({ success: true, message: 'Verification code sent to your phone', phone, resendAfterSeconds });
   } catch (error) {
+    if (error instanceof phoneOtpService.PhoneOtpError) return res.status(error.status).json(error.toJSON());
     console.error('Phone verification OTP request error:', error.message);
-    res.status(500).json({ message: 'Failed to send verification code' });
+    res.status(500).json({ success: false, message: 'Failed to send verification code' });
   }
 };
 
-// @desc    Verify the OTP and mark the logged-in user's phone as verified
-// @route   POST /api/auth/phone/verify
+// @desc    Verify the code; saves the number on the account as verified.
+// @route   POST /api/auth/phone/verify   (requires auth)
 exports.verifyPhone = async (req, res) => {
   try {
-    const { phone, otp } = req.body;
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone ?? req.user.phone);
+    const { otp } = req.body;
     if (!phone || !otp) {
-      return res.status(400).json({ message: 'Phone number and verification code are required' });
+      return res.status(400).json({ success: false, message: 'Phone number and verification code are required' });
     }
 
-    const otpRecord = await Otp.findOne({ phone, code: otp });
-    if (!otpRecord) {
-      return res.status(400).json({ message: 'Invalid or expired verification code' });
+    await phoneOtpService.verifyPhoneOtp(phone, String(otp).trim(), phoneOtpService.PURPOSE.VERIFY_PHONE);
+
+    // Checked again: another account may have taken the number since the code was sent.
+    if (await phoneTakenByOtherAccount(phone, req.user._id)) {
+      return res.status(400).json({ success: false, code: 'PHONE_TAKEN', message: 'This phone number is already linked to another account' });
     }
-    await Otp.deleteOne({ _id: otpRecord._id });
 
     const user = await User.findById(req.user._id).maxTimeMS(15000);
-    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
+    const phoneNewlyVerified = !(user.isPhoneVerified && user.phone === phone);
     user.phone = phone;
     user.isPhoneVerified = true;
     await applyPrivacyPolicyConsent(user, req, req.body.privacyPolicyAccepted);
     await user.save();
 
-    res.json({ success: true, message: 'Phone number verified successfully', phone: user.phone, isPhoneVerified: true });
+    // Claim Shopify orders placed with this number (offer trusts verified
+    // identifiers only). Never throws.
+    if (phoneNewlyVerified) await shopifyOfferService.applyOnSignup(user);
+
+    res.json({
+      success: true,
+      message: 'Phone number verified successfully',
+      phone: user.phone,
+      isPhoneVerified: true,
+      subscription: user.subscription, // may now include a Shopify offer
+    });
   } catch (error) {
+    if (error instanceof phoneOtpService.PhoneOtpError) return res.status(error.status).json(error.toJSON());
     console.error('Phone verification error:', error.message);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ success: false, message: 'Phone verification failed. Please try again.' });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Mobile OTP login (passwordless)
+//
+//   1. POST /otp/send   { phone }          -> SMS code
+//   2. POST /otp/verify { phone, otp }     ->
+//        account with this VERIFIED phone : logged in, isNewUser: false
+//        none                             : isNewUser: true, no session
+// Signup is separate: email OTP + /register, then the phone is verified in
+// onboarding (/phone/verify-otp + /phone/verify).
+// ---------------------------------------------------------------------------
+
+const sendPhoneOtpError = (res, error) => res.status(error.status).json(error.toJSON());
+
+// @desc    Send a login/signup code by SMS. Works the same whether or not an
+//          account exists, so this endpoint doesn't reveal which numbers are registered.
+// @route   POST /api/auth/otp/send
+exports.sendAuthOtp = async (req, res) => {
+  try {
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone);
+    if (!phone) {
+      return res.status(400).json({ success: false, code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
+    }
+
+    const { resendAfterSeconds } = await phoneOtpService.sendPhoneOtp(phone, phoneOtpService.PURPOSE.AUTH);
+    res.json({ success: true, message: 'Verification code sent to your phone', resendAfterSeconds });
+  } catch (error) {
+    if (error instanceof phoneOtpService.PhoneOtpError) return sendPhoneOtpError(res, error);
+    console.error('Auth OTP send error:', error.message);
+    res.status(500).json({ success: false, message: 'Failed to send verification code' });
+  }
+};
+
+// @desc    Verify the SMS code. Account with this verified phone -> logged in.
+//          Otherwise isNewUser: true and no session.
+//          Instead of `otp`, a `verificationToken` from a 409 response is
+//          accepted — used to retry with forceLogin after a 409 device conflict
+//          without sending another SMS.
+// @route   POST /api/auth/otp/verify
+exports.verifyAuthOtp = async (req, res) => {
+  try {
+    const phone = phoneOtpService.normalizeIndianMobile(req.body.phone);
+    if (!phone) {
+      return res.status(400).json({ success: false, code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
+    }
+    const { otp, verificationToken } = req.body;
+
+    if (verificationToken) {
+      if (phoneOtpService.readVerificationToken(verificationToken) !== phone) {
+        return res.status(400).json({ success: false, code: 'PHONE_NOT_VERIFIED', message: 'Phone verification expired or invalid. Please verify your mobile number again.' });
+      }
+    } else {
+      if (!otp) return res.status(400).json({ success: false, code: 'OTP_REQUIRED', message: 'Verification code is required' });
+      await phoneOtpService.verifyPhoneOtp(phone, String(otp).trim(), phoneOtpService.PURPOSE.AUTH);
+    }
+
+    // Only an account that has itself verified this number. A phone typed at
+    // signup but never verified proves nothing about the account owner, so
+    // the SIM holder must not be logged into it.
+    const user = await User.findOne({ phone, isPhoneVerified: true }).maxTimeMS(15000);
+
+    // No account with this verified number: nothing to log into.
+    if (!user) {
+      return res.json({
+        success: true,
+        verified: true,
+        isNewUser: true,
+        phone,
+        message: 'No account is linked to this mobile number. Please sign up, or log in with email and verify your number.',
+      });
+    }
+
+    if (!user.isActive) {
+      return res.status(403).json({ message: 'Account is deactivated. Please contact support at support@takesolutions.com' });
+    }
+
+    const deviceCheck = await claimDevice(user, req);
+    if (!deviceCheck.allowed) {
+      deviceLog('otpLogin:RESPONSE_409', req, { userId: String(user._id), body: deviceCheck.body });
+      // The OTP is already used up — hand back a token so "log out the other
+      // device" can retry with { phone, verificationToken, forceLogin: true }.
+      return res.status(deviceCheck.status).json({
+        ...deviceCheck.body,
+        verificationToken: phoneOtpService.issueVerificationToken(phone),
+      });
+    }
+
+    user.loginCount = (user.loginCount || 0) + 1;
+    captureFcmToken(user, req);
+    await applyPrivacyPolicyConsent(user, req, req.body.privacyPolicyAccepted);
+    await user.save();
+
+    if (user.role === 'doctor') {
+      try {
+        await user.populate('doctorProfile');
+      } catch (e) {
+        console.error('doctorProfile populate failed:', e.message);
+      }
+    }
+
+    const rawRefreshToken = generateRefreshToken();
+    await RefreshToken.create({
+      userId: user._id,
+      token: rawRefreshToken,
+      expiresAt: RefreshToken.expiryFromNow(),
+      userAgent: req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
+
+    const response = {
+      success: true,
+      verified: true,
+      isNewUser: false,
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      profile: user.profile,
+      nutritionGoal: await healthGoalService.getNutritionGoal(user._id),
+      foodPreferences: user.foodPreferences,
+      subscription: user.subscription,
+      healthMetrics: user.healthMetrics,
+      consent: user.consent,
+      privacySettings: user.privacySettings,
+      dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
+      token: generateAccessToken(user._id),
+      refreshToken: rawRefreshToken,
+    };
+
+    if (user.role === 'doctor' && user.doctorProfile) {
+      response.doctorProfile = {
+        _id: user.doctorProfile._id,
+        approvalStatus: user.doctorProfile.approvalStatus,
+        specialization: user.doctorProfile.specialization,
+        isListed: user.doctorProfile.isListed
+      };
+    }
+
+    res.json(response);
+
+    logActivity(user._id, 'USER_LOGIN', 'authentication', { method: 'phone_otp' }, req);
+    gamificationService.awardPoints(user._id, 'login', 'Daily Login').catch(console.error);
+  } catch (error) {
+    if (error instanceof phoneOtpService.PhoneOtpError) return sendPhoneOtpError(res, error);
+    console.error('Auth OTP verify error:', error.message);
+    res.status(500).json({ success: false, message: 'Verification failed. Please try again.' });
   }
 };
 
 exports.register = async (req, res) => {
   try {
-    const { name, phone, password, role, profile, nutritionGoal, otp, device_id } = req.body;
+    const { name, password, role, profile, nutritionGoal, otp, device_id } = req.body;
     const email = req.body.email?.toLowerCase().trim();
+    // Optional (also in /register-otp). If given: validated, saved as
+    // 10 digits and unverified — the phone is verified in onboarding via
+    // /phone/verify-otp + /phone/verify.
+    const hasPhone = req.body.phone != null && String(req.body.phone).trim() !== '';
+    const phone = hasPhone ? phoneOtpService.normalizeIndianMobile(req.body.phone) : null;
     const state = (req.body.state ?? profile?.state ?? req.body.foodPreferences?.state ?? '')
       .toString().trim() || null;
 
@@ -657,10 +836,8 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: 'You must agree to the Privacy Policy and Terms of Service to create an account' });
     }
 
-    // Phone number validation (exactly 0 digits)
-    const phoneRegex = /^\d{10}$/;
-    if (phone && !phoneRegex.test(phone)) {
-      return res.status(400).json({ message: 'Phone number must be exactly 10 digits' });
+    if (hasPhone && !phone) {
+      return res.status(400).json({ code: 'INVALID_PHONE', message: 'A valid 10-digit mobile number is required' });
     }
 
     // Password complexity validation
@@ -673,6 +850,8 @@ exports.register = async (req, res) => {
     // Check if user exists by email or phone - with extended timeout for Vercel
     let existingUser = null;
     try {
+      // Phone condition only when one was given: { phone: null } would match
+      // every user without a phone and wrongly report "already exists".
       existingUser = await User.findOne({
         $or: [{ email }, ...(phone ? [{ phone }] : [])]
       }).maxTimeMS(30000);
@@ -690,7 +869,7 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: `An account with this ${conflictField} already exists` });
     }
 
-    // ✅ VALIDATE OTP before registration
+    // ✅ VALIDATE email OTP (from /register-otp) before registration
     if (!otp) return res.status(400).json({ message: 'Verification code is required' });
     const otpRecord = await Otp.findOne({ email, code: otp });
     if (!otpRecord) return res.status(400).json({ message: 'Invalid or expired verification code' });
@@ -729,10 +908,11 @@ exports.register = async (req, res) => {
       user = await User.create({
         name,
         email,
-        phone,
+        phone: phone || undefined, // left out entirely when not given
         password,
         role: userRole,
         isEmailVerified: true,
+        isPhoneVerified: false, // set by the onboarding phone-verification step
         device_id: device_id || null,
         fcmToken: getIncomingFcmToken(req),
         profile: profile || {},
@@ -759,8 +939,14 @@ exports.register = async (req, res) => {
       // HealthProfile from the onboarding answers. Never throws: on failure
       // the first later profile write builds it from the same data.
       if (profile && Object.keys(profile).length) {
+        const stored = user.toObject();
         await profileSync.onSignup(user._id, {
-          ...user.toObject(),
+          ...stored,
+          // The onboarding answers as sent: with HEALTH_PROFILE_ONLY=true the
+          // User document no longer keeps the health keys.
+          profile: { ...(stored.profile || {}), ...profile },
+          // location from the onboarding form (foodPreferences.state) -> HealthProfile basic.state
+          foodPreferences: { ...(stored.foodPreferences || {}), ...(state ? { state } : {}) },
           // Onboarding goal input (not stored on User): its target weight
           // becomes HealthProfile goals.targetWeightKg.
           nutritionGoal: nutritionGoal ? { targetWeight: nutritionGoal.targetWeight } : undefined,
@@ -802,7 +988,8 @@ exports.register = async (req, res) => {
         // The only stored goal + targets (services/healthGoalService). Uses the
         // pace the user picked (weeklyGoal) and their diabetes flag. Never
         // throws: a goal that can't be saved doesn't fail the registration.
-        await healthGoalService.syncGoal(user._id, { profile: user.profile, input: nutritionGoal, create: true });
+        // One writer (goals step 7): the onboarding goal goes to HealthProfile; HealthGoal is its copy.
+        await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(user._id, nutritionGoal);
 
         // First diet plan, generated in the background right after signup —
         // same trigger used when a diet-type change makes an existing plan
@@ -867,9 +1054,11 @@ exports.register = async (req, res) => {
       email: user.email,
       phone: user.phone,
       role: user.role,
-      profile: user.profile,
+      profile: await profileOf(user), // health facts from HealthProfile
       nutritionGoal: await healthGoalService.getNutritionGoal(user._id), // built from HealthGoal (field removed 26 Nov)
       subscription: user.subscription,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken
     });
@@ -963,6 +1152,8 @@ exports.registerDoctor = async (req, res) => {
         specialization: doctor.specialization
       },
       message: 'Registration successful. Your profile is pending admin approval.',
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken
     });
@@ -1069,7 +1260,7 @@ exports.login = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
-        profile: user.profile,
+        profile: await profileOf(user), // health facts from HealthProfile
         nutritionGoal: await healthGoalService.getNutritionGoal(user._id), // built from HealthGoal (field removed 26 Nov)
         foodPreferences: user.foodPreferences,
         subscription: user.subscription,
@@ -1077,6 +1268,8 @@ exports.login = async (req, res) => {
         consent: user.consent,
         privacySettings: user.privacySettings,
         dataRetention: user.dataRetention,
+        isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+        isPhoneVerified: Boolean(user.isPhoneVerified),
         token: generateAccessToken(user._id),
         refreshToken: rawRefreshToken,
       };
@@ -1265,7 +1458,7 @@ exports.googleAuth = async (req, res) => {
       email: user.email,
       phone: user.phone,
       role: user.role,
-      profile: user.profile,
+      profile: await profileOf(user), // health facts from HealthProfile
       nutritionGoal: await healthGoalService.getNutritionGoal(user._id), // built from HealthGoal (field removed 26 Nov)
       foodPreferences: user.foodPreferences,
       subscription: user.subscription,
@@ -1273,6 +1466,8 @@ exports.googleAuth = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -1445,7 +1640,7 @@ exports.appleAuth = async (req, res) => {
       email: user.email,
       phone: user.phone,
       role: user.role,
-      profile: user.profile,
+      profile: await profileOf(user), // health facts from HealthProfile
       nutritionGoal: await healthGoalService.getNutritionGoal(user._id), // built from HealthGoal (field removed 26 Nov)
       foodPreferences: user.foodPreferences,
       subscription: user.subscription,
@@ -1453,6 +1648,8 @@ exports.appleAuth = async (req, res) => {
       consent: user.consent,
       privacySettings: user.privacySettings,
       dataRetention: user.dataRetention,
+      isOnboardingCompleted: Boolean(user.isOnboardingCompleted),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
       token: generateAccessToken(user._id),
       refreshToken: rawRefreshToken,
     };
@@ -1536,7 +1733,7 @@ exports.getProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('-password').maxTimeMS(30000);
     // nutritionGoal: same key as before, built from HealthGoal (the field is gone).
-    res.json({ ...user.toObject(), nutritionGoal: await healthGoalService.getNutritionGoal(user._id) });
+    res.json({ ...user.toObject(), profile: await profileOf(user), nutritionGoal: await healthGoalService.getNutritionGoal(user._id) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -1549,11 +1746,24 @@ exports.updateProfile = async (req, res) => {
       const oldHeight = user.profile?.height;
       const oldWeight = user.profile?.weight;
       const oldDietaryPreference = normalizeDietaryPreference(user.profile?.dietaryPreference);
+      let legacyEdit = null;
 
       captureFcmToken(user, req);
 
       user.name = req.body.name || user.name;
-      user.phone = req.body.phone || user.phone;
+      // A number changed here hasn't been proven by OTP, so it loses its
+      // verified status (phone login and Shopify matching trust only verified
+      // numbers). Verify the new one via /phone/verify-otp + /phone/verify.
+      if (req.body.phone && req.body.phone !== user.phone) {
+        user.phone = req.body.phone;
+        user.isPhoneVerified = false;
+      }
+
+      // Sent by the app on the last onboarding step. One-way: a later profile
+      // edit can't put a user back into onboarding.
+      if (isTruthyFlag(req.body.onboardingCompleted) || isTruthyFlag(req.body.isOnboardingCompleted)) {
+        user.isOnboardingCompleted = true;
+      }
 
       // Properly merge profile object and sanitize strict enums
       if (req.body.profile) {
@@ -1581,6 +1791,9 @@ exports.updateProfile = async (req, res) => {
         }
 
         user.profile = mergedProfile;
+        // What the old app sent, merged: goes to HealthProfile below. With
+        // HEALTH_PROFILE_ONLY=true the User save drops these health keys.
+        legacyEdit = { _id: user._id, profile: structuredClone(mergedProfile) };
       }
 
       // Handle foodPreferences update
@@ -1649,6 +1862,13 @@ exports.updateProfile = async (req, res) => {
         }
       }
 
+      // What the old app sent (profile and / or food preferences), merged: goes to
+      // HealthProfile below. With HEALTH_PROFILE_ONLY=true the User save drops these keys.
+      if (req.body.profile || req.body.foodPreferences) {
+        const plain = user.toObject();
+        legacyEdit = { _id: user._id, profile: structuredClone(plain.profile || {}), foodPreferences: structuredClone(plain.foodPreferences || {}) };
+      }
+
       // Mark profile as modified to ensure Mongoose saves it
       user.markModified('profile');
       if (bmiChanged) user.markModified('healthMetrics');
@@ -1657,30 +1877,22 @@ exports.updateProfile = async (req, res) => {
 
       // Old app versions still edit the profile here: bring the change into
       // HealthProfile (master copy). Never fails the request.
-      if (req.body.profile || req.body.nutritionGoal) {
-        await profileSync.syncLegacyEdit(updatedUser._id);
+      // Only when profile facts were sent, and always from what was sent: the
+      // stored User has no health keys with HEALTH_PROFILE_ONLY=true, and syncing
+      // from it would read as "every fact removed" (a goal-only edit wiped age /
+      // height / weight on staging, 26 Nov).
+      if (legacyEdit) {
+        await profileSync.syncLegacyEdit(updatedUser._id, { legacy: legacyEdit });
       }
 
       // Goal + targets: HealthGoal is the only stored goal (services/healthGoalService).
       // Onboarding's goal input (goal, targetWeight, weeklyGoal) creates or updates it;
       // a plain profile edit (weight, height, age, activity, diabetes) recalculates it.
       const goalInput = req.body.nutritionGoal && typeof req.body.nutritionGoal === 'object' ? req.body.nutritionGoal : null;
-      if (goalInput && profileSync.positiveNumber(goalInput.targetWeight)) {
-        // Target weight is a HealthProfile fact (goals.targetWeightKg).
-        await profileSync.writeWithUser(updatedUser._id, { goals: { targetWeightKg: profileSync.positiveNumber(goalInput.targetWeight) } }, {}, { source: 'manual' })
-          .catch((e) => console.error(`[Profile] target weight not synced for user ${updatedUser._id}: ${e.message}`));
-      }
-      let nutritionGoal = null;
-      if (req.body.profile || goalInput) {
-        const goal = await healthGoalService.syncGoal(updatedUser._id, {
-          profile: updatedUser.profile,
-          input: goalInput,
-          // activity sent in this edit -> the goal follows it
-          syncActivity: Boolean(req.body.profile?.activityLevel),
-        });
-        nutritionGoal = goal ? HealthGoal.toNutritionGoal(goal) : null;
-      }
-      if (!nutritionGoal) nutritionGoal = await healthGoalService.getNutritionGoal(updatedUser._id);
+      // One writer (goals step 7): the goal input goes to HealthProfile; the profile
+      // edit above was already copied to HealthGoal after its commit.
+      if (goalInput) await require('../modules/health-profile/services/goalAdapter').saveOnboardingGoal(updatedUser._id, goalInput);
+      const nutritionGoal = await healthGoalService.getNutritionGoal(updatedUser._id);
 
       // Diet type changed -> any already-generated plan was built for the OLD
       // preference and its 21 stored meals can include dishes that now break
@@ -1689,7 +1901,10 @@ exports.updateProfile = async (req, res) => {
       // fixes the slot touched, so the whole plan is rebuilt in the background
       // instead. Only fires when there's an active plan to replace, and only
       // on a REAL change (not every profile save) to avoid needless AI spend.
-      const newDietaryPreference = normalizeDietaryPreference(updatedUser.profile?.dietaryPreference);
+      // From HealthProfile: the saved document has no health keys with HEALTH_PROFILE_ONLY=true.
+      const savedView = await viewOf(updatedUser);
+      const savedProfile = savedView.profile;
+      const newDietaryPreference = normalizeDietaryPreference(savedProfile?.dietaryPreference);
       if (newDietaryPreference && newDietaryPreference !== oldDietaryPreference) {
         PersonalizedDietPlan.exists({ userId: updatedUser._id, isActive: true, status: 'completed' })
           .then((hasActivePlan) => {
@@ -1703,6 +1918,8 @@ exports.updateProfile = async (req, res) => {
 
       const responseBody = {
         ...updatedUser.toObject(),
+        profile: savedProfile, // health facts from HealthProfile
+        foodPreferences: savedView.foodPreferences,
         password: undefined,
         // Same key the app always read; built from HealthGoal.
         nutritionGoal,
@@ -1782,6 +1999,13 @@ exports.changePassword = async (req, res) => {
     require('../services/emailService').sendPasswordChangedAlert(user.email, user.name).catch((e) => {
       console.error('Failed to send password-changed alert email:', e.message);
     });
+    // Same alert as a push, so it reaches the phone straight away. Never blocks
+    // the response; a user with no active token simply gets the email only.
+    require('../services/fcmService').sendToUser(user._id, {
+      title: 'Your password was changed',
+      body: 'Not you? Secure your account now.',
+      data: { type: 'password_changed' },
+    }).catch((e) => console.error('Failed to send password-changed push:', e.message));
 
     res.json({ message: 'Password changed successfully. Please log in again on your other devices.' });
   } catch (error) {

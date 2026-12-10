@@ -28,7 +28,7 @@ function dateOnlyUTCFromDate(d) {
 }
 
 const { disconnectOtherDevices } = require('../utils/wearableConnection');
-const { getSleepGoal } = require('../utils/sleepGoal');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 // Rolls one HR sample into that day's running avg/min/max. Raw samples live in
 // HeartRateSample; this permanent rollup powers long-term trends. Mutates
@@ -859,21 +859,37 @@ exports.getRecoveryAnalyticsData = async (req, res) => {
 // trend, debt, regularity) that also feeds the LLM daily insight. Device-agnostic:
 // reads SleepSession regardless of whether entries came from manual logging or
 // a connected wearable's webhook.
+// Sleep goal, healthy range, shift and safety notes from HealthProfile (sleepTargets).
+// The same goal number every other screen gets from getSleepGoal.
+async function loadSleepGoal(userId) {
+  const hp = await require('../modules/health-profile/services/profileReadService').loadProfile(userId).catch(() => null);
+  const t = require('../modules/health-profile/services/sleepTargets').sleepTargets(hp);
+  const age = require('../modules/health-profile/services/profileFacts').ageFrom(hp?.basic) ?? null;
+  return {
+    sleepGoalHours: t.goalHours,
+    age,
+    sleepGoal: {
+      goalHours: t.goalHours,
+      isCustom: t.isCustom,
+      healthyRange: t.healthyRange,
+      usualHours: t.usualHours,
+      shift: t.shift,
+      daytimeSleeper: t.daytimeSleeper,
+      notes: t.notes,
+    },
+  };
+}
+
 exports.getSleepInsightData = async (req, res) => {
   try {
-    const User = require('../models/User');
-    const user = await User.findById(req.user._id)
-      .select('profile.age profile.lifestyle.sleepGoalHours')
-      .lean();
-    const sleepGoalHours = getSleepGoal(user).goalHours;
-    const age = user?.profile?.age ?? null;
+    const { sleepGoal, sleepGoalHours, age } = await loadSleepGoal(req.user._id);
 
     const [insight, clinicalAnalysis] = await Promise.all([
       getSleepInsight(req.user._id, sleepGoalHours),
       getSleepClinicalAnalysis(req.user._id, { age, sleepGoalHours }),
     ]);
 
-    res.json({ success: true, ...insight, clinicalAnalysis });
+    res.json({ success: true, ...insight, clinicalAnalysis, sleepGoal });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -891,11 +907,7 @@ exports.getSleepSummaryData = async (req, res) => {
     const DailyInsight = require('../models/DailyInsight');
     const { istDateKey } = require('../services/dailyInsightService');
 
-    const user = await User.findById(req.user._id)
-      .select('profile.age profile.lifestyle.sleepGoalHours')
-      .lean();
-    const sleepGoalHours = getSleepGoal(user).goalHours;
-    const age = user?.profile?.age ?? null;
+    const { sleepGoal, sleepGoalHours, age } = await loadSleepGoal(req.user._id);
 
     const [analysis, coachMessage] = await Promise.all([
       getSleepClinicalAnalysis(req.user._id, { age, sleepGoalHours }),
@@ -906,7 +918,7 @@ exports.getSleepSummaryData = async (req, res) => {
       }).select('title description summary').lean(),
     ]);
 
-    res.json({ success: true, ...toAppSummary(analysis, coachMessage) });
+    res.json({ success: true, ...toAppSummary(analysis, coachMessage), sleepGoal });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -918,7 +930,7 @@ exports.getActivityInsightData = async (req, res) => {
   try {
     const User = require('../models/User');
     const { getStepGoal } = require('../utils/stepGoal');
-    const user = await User.findById(req.user._id).select('profile.age profile.lifestyle.stepGoal').lean();
+    const user = await User.findById(req.user._id).select('profile.age profile.lifestyle.stepGoal').lean().then(withProfile);
     // Same goal the Activity ring and scoreComponents.activity are computed
     // against (utils/stepGoal.js) — this endpoint once read the stored
     // 10,000 default instead, so its "X of your goal" message disagreed with
@@ -1377,6 +1389,8 @@ exports.handleWebhook = async (req, res) => {
         );
         wearable.lastSyncedAt = new Date();
         await wearable.save();
+        // Device data in: today's insight cards follow it (1 Dec).
+        require('../utils/scoreRecompute').triggerInsightRefresh(wearable.user);
       }
     }
 

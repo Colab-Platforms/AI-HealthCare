@@ -364,6 +364,8 @@ exports.createReports = handle(async (req, res) => {
 
   if (created.length) {
     await logActivity(userId, 'UPLOAD_MEDICAL_DOCUMENT', 'medical', { count: created.length, folderId: folder ? String(folder._id) : null }, req);
+    // "Saved to your Vault" push — fire-and-forget, never delays the response.
+    require('../services/lifecycleNotificationService').notifyVaultUpload(userId, created);
   }
 
   const usage = await svc.getUsage(req.user);

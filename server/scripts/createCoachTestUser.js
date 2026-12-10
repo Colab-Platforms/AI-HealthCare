@@ -197,14 +197,16 @@ async function main() {
     await svc.createFromOnboarding(user._id, { ...user.toObject(), nutritionGoal: { targetWeight: PERSONA.goal.targetWeight } }, { source: 'manual' });
     await svc.updateSection(user._id, 'fitness', { limitations: PERSONA.limitations.length ? PERSONA.limitations : ['none'] }, { source: 'manual' });
 
-    // Active HealthGoal (the only stored goal + targets), created the way signup
-    // creates it: healthGoalService.syncGoal with the onboarding goal input.
+    // The goal, created the way signup creates it since goals step 7a: the
+    // onboarding goal input goes to HealthProfile (goalAdapter), and the active
+    // HealthGoal is its copy. Only the weight-journey start (history) is set on
+    // the copy here, as a long-time user would have it.
     const startWeight = PERSONA_KEY === 'a' ? 71 : 88;
-    const goal = await require('../services/healthGoalService').syncGoal(user._id, { profile: p, input: PERSONA.goal, create: true });
-    if (!goal) throw new Error('HealthGoal not created for the persona');
-    goal.startWeight = startWeight;
-    goal.startDate = dayUTC(DAYS - 1);
-    await goal.save();
+    const goalAdapter = require('../modules/health-profile/services/goalAdapter');
+    await goalAdapter.saveOnboardingGoal(user._id, PERSONA.goal);
+    const HealthGoalModel = require('../models/HealthGoal');
+    const goalUpdate = await HealthGoalModel.updateOne({ userId: user._id, isActive: true }, { $set: { startWeight, startDate: dayUTC(DAYS - 1) } });
+    if (!goalUpdate.matchedCount) throw new Error('HealthGoal copy not created for the persona');
 
     if (!has('no-data')) await seedData(M, user._id);
 

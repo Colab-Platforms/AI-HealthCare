@@ -33,6 +33,7 @@ const DashboardEnhanced = lazy(() => import("./pages/DashboardEnhanced"));
 const UploadReport = lazy(() => import("./pages/UploadReport"));
 const ReportAnalysisMobile = lazy(() => import("./pages/ReportAnalysisMobile"));
 const Profile = lazy(() => import("./pages/Profile"));
+const HealthProfile = lazy(() => import("./pages/HealthProfile"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const Subscription = lazy(() => import("./pages/Subscription"));
 // const Shop = lazy(() => import("./pages/Shop"));
@@ -621,6 +622,16 @@ export default function PrivateApp() {
               />
 
               {/* Shared Routes */}
+              <Route
+                path="/health-profile"
+                element={
+                  <ProtectedRoute>
+                    <Layout>
+                      <HealthProfile />
+                    </Layout>
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/profile"
                 element={

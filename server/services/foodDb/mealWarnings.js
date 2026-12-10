@@ -8,10 +8,10 @@
  * `dishes` = [{ food, grams }] where `food` is a Food document (lean) — or an AI-fallback food in
  * the same shape — and `grams` the portion eaten. Pure and synchronous: no DB, no network.
  *
- * Output order (section 9.6): allergies → foods to avoid / noted items → diet clashes →
- * at most `maxConditionWarnings` condition/medication warnings, most severe first.
+ * Numbers only (2 Dec): at most `maxConditionWarnings` condition warnings (carbs, sugar, GI,
+ * sodium, fat, potassium), most severe first. Allergy, intolerance, diet, foods to avoid and
+ * medicine-food checks live in ONE place: activityGuard/foodRules (the `profileAlerts`).
  */
-const { tokens } = require('./normalize');
 const { ALLERGEN_SYNONYMS } = require('./vocab');
 const { DEFAULT_WARNING_CONFIG } = require('./warningConfig');
 const { resolveDietaryPreference } = require('../../utils/dietaryPreference');
@@ -20,16 +20,13 @@ const { resolveDietaryPreference } = require('../../utils/dietaryPreference');
 const NONE_TEXT = /^(none|no|nil|na|n\/a|nothing|none of these|other|-)$/i;
 const AVOID_PREFIX = /^(no|avoid|avoiding|less|without|zero|limit|stop|skip)\s+/i;
 
-const CONDITION_PATTERNS = [
-  ['diabetes', /diabet|\bsugar\b|t[12]\s?dm|\bdm\b|insulin resist/i],
-  ['hypertension', /hypertens|high\s*(bp|blood\s*pressure)|\bbp\b/i],
-  ['high_cholesterol', /cholesterol|lipid|triglycer/i],
-  ['heart_disease', /heart|cardiac|coronary|\bcad\b|angina|stroke/i],
-  ['pcos', /pcos|pcod|polycystic/i],
-  ['thyroid', /thyroid/i],
-  ['gut_health', /\bgut\b|\bibs\b|acidity|gerd|reflux|gastritis|ulcer|bloat|indigestion|colitis|crohn/i],
-  ['kidney', /kidney|renal|\bckd\b/i],
-];
+// Condition matching comes from ONE place (health-profile safetyConstraints,
+// 27 Nov) so the meal scan, meal plans, the coach and the activity guard
+// always agree on what a condition is. Keys mapped to this file's names.
+const SHARED_KEY = { diabetes: 'diabetes', hypertension: 'hypertension', cholesterol: 'high_cholesterol', heart: 'heart_disease', pcos: 'pcos', thyroid: 'thyroid', gut: 'gut_health', kidney: 'kidney' };
+const CONDITION_PATTERNS = require('../../modules/health-profile/services/safetyConstraints').CONDITION_RULES
+  .filter((r) => SHARED_KEY[r.key])
+  .map((r) => [SHARED_KEY[r.key], r.re]);
 
 const MEDICATION_PATTERNS = [
   ['anticoagulant', /warfarin|acenocoumarol|acitrom|coumadin|nicoumalone|blood thinner/i],
@@ -101,19 +98,75 @@ function buildUserHealthProfile(user) {
   };
 }
 
+/**
+ * The same rule input, read straight from a HealthProfile (lean) — the one
+ * store of the user's health facts. Adds what the legacy view loses:
+ *   - allergy type: a drug allergy (penicillin) is not a food allergen
+ *   - allergy severity, kept on the entry for the text
+ *   - resolved conditions and stopped medicines are left out
+ * An allergy outranks a restriction for the same allergen. Intolerances are not
+ * here on purpose: activityGuard/foodRules owns them (profileAlerts), one place.
+ */
+const listItems = (list) => (list && Array.isArray(list.items) ? list.items : []);
+
+function profileFromHealthProfile(hp) {
+  if (!hp) return null;
+  const diet = hp.diet || {};
+  const allergens = new Map();
+  const freeText = [];
+
+  for (const a of listItems(hp.allergies)) {
+    if (a.type === 'drug') continue;
+    const text = clean([a.allergen])[0];
+    if (!text) continue;
+    const codes = allergensInText(text);
+    codes.forEach((c) => { if (!allergens.has(c)) allergens.set(c, { text, source: 'allergy', severity: a.severity || 'unknown' }); });
+    if (!codes.size && a.type === 'food') freeText.push({ text, source: 'allergy' });
+  }
+  for (const text of clean([...(diet.dietaryRestrictions || []), ...(diet.restrictions || [])])) {
+    const codes = allergensInText(text);
+    codes.forEach((c) => { if (!allergens.has(c)) allergens.set(c, { text, source: 'restriction' }); });
+    if (!codes.size) freeText.push({ text, source: 'restriction' });
+  }
+  const avoidTerms = clean([...(diet.dislikes || []), ...(diet.dietaryDont || [])])
+    .map((t) => t.replace(AVOID_PREFIX, '').trim())
+    .filter(Boolean);
+
+  const conditions = new Set();
+  for (const c of listItems(hp.conditions)) {
+    if (c.status === 'resolved') continue;
+    const text = clean([c.name])[0];
+    if (!text) continue;
+    const hit = CONDITION_PATTERNS.filter(([, re]) => re.test(text)).map(([k]) => k);
+    hit.forEach((k) => conditions.add(k));
+    if (!hit.length && !/vitamin|deficien/i.test(text)) freeText.push({ text, source: 'condition' });
+  }
+  if (hp.diabetes && hp.diabetes.type) conditions.add('diabetes');
+
+  const medications = [];
+  for (const m of listItems(hp.medications)) {
+    if (m.active === false) continue;
+    const text = clean([m.name])[0];
+    if (!text) continue;
+    for (const [kind, re] of MEDICATION_PATTERNS) if (re.test(text)) medications.push({ kind, text });
+  }
+
+  return {
+    allergens,
+    avoidTerms,
+    freeText,
+    conditions,
+    medications,
+    dietPreference: resolveDietaryPreference({ profile: { dietaryPreference: diet.preference } }).value,
+  };
+}
+
 // ── helpers ─────────────────────────────────────────────────────────────────
-const ALLERGEN_LABEL = {
-  milk: 'dairy', egg: 'egg', peanut: 'peanuts', tree_nuts: 'tree nuts', gluten: 'gluten',
-  soy: 'soy', fish: 'fish', shellfish: 'shellfish', sesame: 'sesame', mustard: 'mustard',
-};
-const DIET_LABEL = { vegetarian: 'vegetarian', jain: 'Jain', eggetarian: 'eggetarian', vegan: 'vegan' };
 const CONDITION_LABEL = {
   diabetes: 'diabetes', hypertension: 'high blood pressure', high_cholesterol: 'high cholesterol',
   heart_disease: 'a heart condition', pcos: 'PCOS', thyroid: 'a thyroid condition',
   gut_health: 'gut health issues', kidney: 'a kidney condition',
 };
-const LEAFY_GREENS = ['palak', 'spinach', 'sarson', 'saag', 'methi', 'fenugreek', 'broccoli', 'kale', 'bathua', 'cabbage', 'lettuce'];
-const ONION_GARLIC_WORDS = new Set(['onion', 'garlic', 'pyaz', 'pyaaz', 'lahsun', 'lehsun']);
 
 function joinAnd(items) {
   if (items.length <= 1) return items[0] || '';
@@ -145,85 +198,7 @@ function mainSource(rows, key) {
   return (top.n[key] || 0) / total >= 0.5 ? top.name : null;
 }
 
-function dishTokenSet(food) {
-  const words = [food.name, ...(food.aliases || []), ...(food.ingredients || []).map((i) => i.name)];
-  return new Set(tokens(words.join(' ')));
-}
-
-/** All words of `term` appear in the dish's name/aliases/ingredients ("brinjal" → Baingan Bharta). */
-function termInDish(term, dish) {
-  const tt = tokens(term);
-  if (!tt.length) return false;
-  if (tt.every((t) => dish.tokens.has(t))) return true;
-  // "onion"/"garlic" restrictions also match dishes tagged as containing them.
-  return tt.every((t) => ONION_GARLIC_WORDS.has(t)) && dish.tags.has('contains_onion_garlic');
-}
-
 // ── rules ───────────────────────────────────────────────────────────────────
-function allergyWarnings(profile, rows) {
-  const out = [];
-  for (const [code, { text, source }] of profile.allergens) {
-    const hits = rows.filter((r) => r.allergens.has(code));
-    if (!hits.length) continue;
-    // Allergens worked out from a recipe are "contains"; from the dish name only, "may contain".
-    const certain = hits.some((r) => r.fromRecipe);
-    const listed = source === 'allergy' && !/allerg/i.test(text)
-      ? `you listed a ${text.toLowerCase()} allergy`
-      : `you listed "${text}"`;
-    out.push({
-      type: 'allergy', code, severity: Infinity, dishes: hits.map((r) => r.name),
-      text: `${certain ? 'Contains' : 'May contain'} ${ALLERGEN_LABEL[code]} (${joinAnd(hits.map((r) => r.name))}) — ${listed}.`,
-    });
-  }
-  return out;
-}
-
-function avoidWarnings(profile, rows) {
-  const out = [];
-  for (const term of profile.avoidTerms) {
-    const hits = rows.filter((r) => termInDish(term, r));
-    if (hits.length) {
-      out.push({ type: 'avoid', code: term, severity: Infinity, dishes: hits.map((r) => r.name),
-        text: `You marked "${term}" as a food to avoid — found in ${joinAnd(hits.map((r) => r.name))}.` });
-    }
-  }
-  for (const { text, source } of profile.freeText) {
-    const hits = rows.filter((r) => termInDish(text, r));
-    if (hits.length) {
-      out.push({ type: 'noted', code: source, severity: Infinity, dishes: hits.map((r) => r.name),
-        text: `You noted "${text}" — ${joinAnd(hits.map((r) => r.name))} ${hits.length > 1 ? 'contain' : 'contains'} it.` });
-    }
-  }
-  return out;
-}
-
-function dietWarnings(profile, rows) {
-  const pref = profile.dietPreference;
-  const label = DIET_LABEL[pref];
-  const out = [];
-  const add = (r, text) => out.push({ type: 'diet', code: pref, severity: Infinity, dishes: [r.name], text });
-  for (const r of rows) {
-    const d = r.dietType;
-    if (!d) continue; // unknown (AI-fallback dish): no diet claim either way
-    if (pref === 'vegetarian' || pref === 'jain') {
-      if (d === 'non_vegetarian') add(r, `${r.name} contains meat or fish — you follow a ${label} diet.`);
-      else if (d === 'eggetarian') add(r, `${r.name} contains egg — you follow a ${label} diet.`);
-      else if (pref === 'jain' && (r.tags.has('contains_onion_garlic') || r.tags.has('contains_root_veg'))) {
-        add(r, `${r.name} usually contains onion, garlic or root vegetables, which are not Jain-friendly.`);
-      }
-    } else if (pref === 'eggetarian' && d === 'non_vegetarian') {
-      add(r, `${r.name} contains meat or fish — you follow an eggetarian diet.`);
-    } else if (pref === 'vegan' && d !== 'vegan') {
-      if (d === 'non_vegetarian' || d === 'eggetarian' || r.allergens.has('milk')) {
-        add(r, `${r.name} contains animal products — you follow a vegan diet.`);
-      } else {
-        add(r, `${r.name} may contain dairy (ghee, milk or curd) — you follow a vegan diet.`);
-      }
-    }
-  }
-  return out;
-}
-
 /** Candidate hits per condition: { condition, reason, severity, data }. */
 function conditionHits(profile, rows, total, cfg) {
   const R = cfg.rules;
@@ -274,15 +249,9 @@ function conditionHits(profile, rows, total, cfg) {
 
   // Medications (limited, well-known food–drug interactions only).
   for (const med of profile.medications) {
-    if (med.kind === 'anticoagulant') {
-      const greens = rows.filter((r) => (r.n.vitaminK != null && r.n.vitaminK > R.medications.vitaminKUg)
-        || LEAFY_GREENS.some((w) => r.tokens.has(w)));
-      if (greens.length) add(`med:${med.text}`, 'vitaminK', 1, { med: med.text, dishes: greens });
-    } else if (med.kind === 'potassium_raising' && total.potassium != null && total.potassium > R.medications.potassiumMg) {
+    // Warfarin + leafy greens, statin + grapefruit: activityGuard/foodRules (profileAlerts).
+    if (med.kind === 'potassium_raising' && total.potassium != null && total.potassium > R.medications.potassiumMg) {
       add(`med:${med.text}`, 'medPotassium', total.potassium / R.medications.potassiumMg, { med: med.text });
-    } else if (med.kind === 'statin') {
-      const g = rows.filter((r) => r.tokens.has('grapefruit'));
-      if (g.length) add(`med:${med.text}`, 'grapefruit', 1.5, { med: med.text, dishes: g });
     }
   }
   return hits;
@@ -382,7 +351,6 @@ function getMealWarnings({ profile, dishes, config = DEFAULT_WARNING_CONFIG }) {
       dietType: food.classification?.dietType,
       allergens: new Set(food.allergens || []),
       tags: new Set(food.tags || []),
-      tokens: dishTokenSet(food),
       fromRecipe: (food.ingredients || []).length > 0,
     }));
   if (!rows.length) return { warnings: [], details: [] };
@@ -391,9 +359,6 @@ function getMealWarnings({ profile, dishes, config = DEFAULT_WARNING_CONFIG }) {
   for (const k of ['carbs', 'sugar', 'sodium', 'satFat', 'cholesterol', 'potassium']) total[k] = sumKnown(rows, k);
 
   const details = [
-    ...allergyWarnings(profile, rows),
-    ...avoidWarnings(profile, rows),
-    ...dietWarnings(profile, rows),
     ...conditionWarnings(profile, rows, total, config),
   ];
   const seen = new Set();
@@ -401,4 +366,4 @@ function getMealWarnings({ profile, dishes, config = DEFAULT_WARNING_CONFIG }) {
   return { warnings: unique.map((d) => d.text), details: unique };
 }
 
-module.exports = { buildUserHealthProfile, getMealWarnings, allergensInText };
+module.exports = { buildUserHealthProfile, profileFromHealthProfile, getMealWarnings, allergensInText };

@@ -26,13 +26,24 @@ const scoreBand = (score) => {
   return 'excellent';
 };
 
+// Calories / protein against the goal, in the same steps as water and steps
+// (1 Dec), so the card moves as the day's meals add up. The old 3 bands are
+// kept as groups (same boundaries) for the rules built on them:
+//   under the goal  (< 80 %):    just_started, low, about_half
+//   on track        (80-115 %):  close_to_goal, on_track
+//   over the goal   (> 115 %):   over_goal
 const intakeBand = (actual, goal) => {
   if (actual == null || !goal) return 'not_logged';
   const ratio = actual / goal;
-  if (ratio < 0.8) return 'under_goal';
+  if (ratio < 0.25) return 'just_started';
+  if (ratio < 0.5) return 'low';
+  if (ratio < 0.8) return 'about_half';
+  if (ratio < 1) return 'close_to_goal';
   if (ratio <= 1.15) return 'on_track';
   return 'over_goal';
 };
+const UNDER_INTAKE = new Set(['just_started', 'low', 'about_half']);
+const ON_TRACK_INTAKE = new Set(['close_to_goal', 'on_track']);
 
 const mealsBand = (count) => {
   if (!count) return 'none_logged';
@@ -113,6 +124,11 @@ const MEANINGFUL_SHORT = new Set(['moderately_short', 'well_short']);
 const MIN_MEALS_FOR_INTAKE = 2;
 const enoughMealsLogged = (data) => (data.meals?.length || 0) >= MIN_MEALS_FOR_INTAKE;
 
+// A night only slightly short of the goal whose sleep score (what the app
+// shows) is good or excellent is described as within the goal: the card
+// follows the score's band instead of a few missing minutes.
+const nearGoalNight = (scoreBandNow, shortBy) => shortBy === 'slightly_short' && GOOD.has(scoreBandNow);
+
 const sleepVsGoal = (minutes, goalHours) => {
   if (!minutes || !goalHours) return { vs: 'not_logged', shortBy: null };
   const shortfall = goalHours * 60 - minutes;
@@ -177,9 +193,9 @@ function pickLink(c) {
   const activity = activityLevel(c);
   if (sleepShort && activity === 'low') return 'sleep_activity';
   if (c.recovery === 'needs_attention' && activity === 'high') return 'recovery_push';
-  if (c.calories === 'under_goal' && activity === 'high') return 'underfuel_active';
-  if (c.calories === 'under_goal' && activity === 'low') return 'underfuel_inactive';
-  if (c.workout === 'workout_logged' && c.protein === 'under_goal') return 'workout_protein';
+  if (UNDER_INTAKE.has(c.calories) && activity === 'high') return 'underfuel_active';
+  if (UNDER_INTAKE.has(c.calories) && activity === 'low') return 'underfuel_inactive';
+  if (c.workout === 'workout_logged' && UNDER_INTAKE.has(c.protein)) return 'workout_protein';
   if (c.calories === 'over_goal' && activity === 'low') return 'surplus_inactive';
   if (['just_started', 'low'].includes(c.water) && activity === 'high') return 'water_active';
   if (c.sleepVsGoal === 'within' && GOOD.has(c.recovery) && activity === 'low') return 'rested_inactive';
@@ -215,17 +231,19 @@ function sleepReason(c) {
 }
 
 function fitnessReason(c, data) {
+  // A workout with no steps synced yet is still a workout (5 Dec: the card
+  // said "steps not logged, try a short walk" after a run and a yoga class).
+  if (c.workout === 'workout_logged' && (LOW_STEPS.has(c.stepsVsGoal) || c.stepsVsGoal === 'not_logged')) return 'workout_counted';
   if (!LOW_STEPS.has(c.stepsVsGoal)) return null;
-  if (c.workout === 'workout_logged') return 'workout_counted';
   if (isMeaningfullyShort(data.sleepMinutes, data.sleepGoalHours)) return 'short_sleep';
   return null;
 }
 
 function nutritionReason(c, data) {
   const worked = (data.workouts?.length || 0) > 0;
-  if (worked && c.proteinVsGoal === 'under_goal') return 'workout_needs_protein';
+  if (worked && UNDER_INTAKE.has(c.proteinVsGoal)) return 'workout_needs_protein';
   const active = worked || progressBand(data.steps, data.stepGoal) === 'goal_met';
-  if (active && c.caloriesVsGoal === 'under_goal') return 'underfuel_active';
+  if (active && UNDER_INTAKE.has(c.caloriesVsGoal)) return 'underfuel_active';
   return null;
 }
 
@@ -242,8 +260,11 @@ function recoveryReason(c, data) {
 const LINK_PATTERN = { sleep_recovery: 'sleepRecovery', sleep_activity: 'sleepActivity' };
 
 function buildOverall(data) {
-  const sleep = sleepVsGoal(data.sleepMinutes, data.sleepGoalHours);
+  const rawSleep = sleepVsGoal(data.sleepMinutes, data.sleepGoalHours);
   const sleepScore = scoreBand(data.scoreComponents?.sleep);
+  // Same rule as the Sleep card: a few minutes short with a good / excellent
+  // score is within the goal, so both cards say the same thing.
+  const sleep = nearGoalNight(sleepScore, rawSleep.shortBy) ? { vs: 'within', shortBy: null } : rawSleep;
   const enoughMeals = enoughMealsLogged(data);
   const c = {
     dayStatus: dayStatus(data),
@@ -258,7 +279,7 @@ function buildOverall(data) {
     meals: mealsBand(data.meals?.length),
     calories: enoughMeals ? intakeBand(data.calories, data.calorieGoal) : 'not_enough_meals_logged',
     protein: enoughMeals ? intakeBand(data.protein, data.proteinGoal) : 'not_enough_meals_logged',
-    water: progressBand(data.waterGlasses, data.waterGoalMl),
+    water: data.fluidRestricted ? 'doctor_limit' : progressBand(data.waterGlasses, data.waterGoalMl),
     recovery: data.recovery ? scoreBand(data.recovery.recoveryScore) : 'not_logged',
     alcohol: alcoholBand(data.alcoholUnits),
   };
@@ -280,14 +301,24 @@ const builders = {
       activityScore: scoreBand(data.activityScore),
       workout: data.workouts?.length ? 'workout_logged' : 'no_workout_logged',
     };
+    // Which activities (5 Dec): the card names them ("your run and yoga").
+    if (data.workouts?.length) c.workoutTypes = [...new Set(data.workouts.map((w) => w.activityType).filter(Boolean))].sort();
     return withTier(c, data, c.stepsVsGoal === 'goal_met', fitnessReason(c, data));
   },
 
   sleep: (data) => {
     const night = data.lastNight || {};
+    // The sleep score the app shows (falls back to the night's quality score).
+    const scoreBandNow = scoreBand(data.sleepScore ?? night.qualityScore);
+    const rawShort = night.vsIdeal === 'below' ? sleepShortfallBand(night.shortfallMinutesToMin) : null;
+    const closeEnough = nearGoalNight(scoreBandNow, rawShort);
     const c = {
-      lastNightVsGoal: night.vsIdeal ?? 'not_logged', // below | within | above
-      shortBy: night.vsIdeal === 'below' ? sleepShortfallBand(night.shortfallMinutesToMin) : null,
+      // below | within | above; a night only a little short with a good or
+      // excellent score counts as within (1 Dec: 7h44 of 8h, score 99, was
+      // written up as "less sleep than your goal").
+      lastNightVsGoal: closeEnough ? 'within' : (night.vsIdeal ?? 'not_logged'),
+      shortBy: closeEnough ? null : rawShort,
+      sleepScore: scoreBandNow,
       sleepQuality: scoreBand(night.qualityScore),
       efficiency: night.efficiencyStatus ?? null,
       historyDepth: data.tier, // insufficient_data | raw_comparison | trend_analysis | full_analysis
@@ -310,11 +341,11 @@ const builders = {
       caloriesVsGoal: enoughMealsLogged(data) ? intakeBand(data.calories, data.calorieGoal) : 'not_enough_meals_logged',
       proteinVsGoal: enoughMealsLogged(data) ? intakeBand(data.protein, data.proteinGoal) : 'not_enough_meals_logged',
       foodQuality: foodQualityBand(data.healthyFoodsCount, data.junkFoodsCount),
-      waterVsGoal: progressBand(data.waterGlasses, data.waterGoalMl),
+      waterVsGoal: data.fluidRestricted ? 'doctor_limit' : progressBand(data.waterGlasses, data.waterGoalMl),
     };
     // Only a finished day can be judged as a whole.
-    const reward = c.dayStatus === 'full_day' && c.caloriesVsGoal === 'on_track'
-      && ['on_track', 'over_goal'].includes(c.proteinVsGoal)
+    const reward = c.dayStatus === 'full_day' && ON_TRACK_INTAKE.has(c.caloriesVsGoal)
+      && (ON_TRACK_INTAKE.has(c.proteinVsGoal) || c.proteinVsGoal === 'over_goal')
       && ['mostly_healthy', 'mostly_healthy_some_junk'].includes(c.foodQuality);
     return withTier(c, data, reward, nutritionReason(c, data));
   },

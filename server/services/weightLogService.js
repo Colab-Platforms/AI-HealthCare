@@ -13,6 +13,7 @@ const HealthGoal = require('../models/HealthGoal');
 const User = require('../models/User');
 const cache = require('../utils/cache');
 const profileSync = require('../modules/health-profile/services/profileSync');
+const { withProfile } = require('../modules/health-profile/services/profileReadService'); // health facts from HealthProfile (only source)
 
 // "2026-03-13" is taken as that UTC day (no timezone shift); anything else as a Date.
 function parseRecordedDate(date) {
@@ -55,7 +56,7 @@ async function logWeight({ userId, weightKg, date, notes, source = 'manual' }) {
     await metric.save({ maxTimeMS: 30000 });
 
     // Profile weight (through HealthProfile) and BMI, together.
-    const user = await User.findById(userId).select('profile.height').lean().maxTimeMS(30000);
+    const user = await User.findById(userId).select('profile.height').lean().maxTimeMS(30000).then(withProfile);
     if (user) {
         const height = user.profile?.height;
         const bmiPatch = height
@@ -64,19 +65,12 @@ async function logWeight({ userId, weightKg, date, notes, source = 'manual' }) {
         await profileSync.writeWithUser(userId, { body: { weightKg } }, bmiPatch, { source });
     }
 
-    const healthGoal = await HealthGoal.findOne({ userId }).maxTimeMS(30000);
-    if (healthGoal) {
-        healthGoal.currentWeight = weightKg;
-        healthGoal.weeklyWeightLogs.push({ weight: weightKg, date: new Date(), notes });
-        await healthGoal.save({ maxTimeMS: 30000 }); // pre-save recalculates targets (the only stored targets)
-
-        await profileSync.writeWithUser(userId, {
-            goals: { targetWeightKg: profileSync.positiveNumber(healthGoal.targetWeight) },
-        }, {}, { source });
-    }
-
+    // The profile write above already copied the new weight and targets into
+    // the goal (goalProjection); only the weight-history entry is added here.
+    await HealthGoal.updateOne({ userId, isActive: true }, { $push: { weeklyWeightLogs: { weight: weightKg, date: new Date(), notes } } });
     cache.delete(`dashboard:${userId}`);
     cache.delete(`health_goal:${userId}`);
+    const healthGoal = await HealthGoal.findOne({ userId, isActive: true }).sort({ createdAt: -1 }).maxTimeMS(30000);
 
     // `created`: false when the day's existing reading was updated (an undo
     // must then not delete the user's own earlier entry); `previousValue`:

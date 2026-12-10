@@ -56,6 +56,11 @@ const usageLogSchema = new mongoose.Schema({
         'daily_insight_nutrition', 'daily_insight_fitness',
         'daily_insight_recovery', 'daily_insight_smoking',
         'daily_insight_alcohol', 'daily_insight_hydration',
+        // the corrective rewrite of each (1 Dec: these failed validation, so repair calls went unlogged)
+        'daily_insight_overall_repair', 'daily_insight_sleep_repair',
+        'daily_insight_nutrition_repair', 'daily_insight_fitness_repair',
+        'daily_insight_recovery_repair', 'daily_insight_smoking_repair',
+        'daily_insight_alcohol_repair', 'daily_insight_hydration_repair',
         // Weekly/monthly Unified Health Score breakdown insights (rangeInsightService.js)
         'range_insight_overall', 'range_insight_sleep',
         'range_insight_nutrition', 'range_insight_fitness',

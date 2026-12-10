@@ -4,65 +4,24 @@ const FCMToken     = require('../models/FCMToken');
 const NudgeLog     = require('../models/NudgeLog');
 const User         = require('../models/User');
 const { sendToUser } = require('./fcmService');
-const { makeAnthropicRequest, CLAUDE_HAIKU_MODEL } = require('./aiService');
+const { OWN_REPORT_FILTER } = require('../modules/health-profile/services/reportOwnership'); // family reports never feed advice
 
 const BATCH_SIZE  = 50;
 const BATCH_DELAY = 2 * 60 * 1000; // 2 minutes between batches
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-// ── AI nudge message generator ──────────────────────────────────────────────
-const generateNudgeMessage = async (userName, triggerType, reportData) => {
-  try {
-    const { reportType, abnormalMetrics, oldScore, newScore } = reportData;
-
-    let context = '';
-    if (triggerType === 'followup_3d') {
-      const metricList = abnormalMetrics.slice(0, 3)
-        .map(m => `${m.name} (${m.value} ${m.unit}, status: ${m.status})`)
-        .join(', ');
-      context = `3 days ago the user uploaded a ${reportType} report. Abnormal metrics: ${metricList}.`;
-    } else if (triggerType === 'score_drop') {
-      context = `User's health score dropped from ${oldScore} to ${newScore} in their latest report.`;
-    } else if (triggerType === 'inactivity_7d') {
-      context = `User has not opened the app or logged any health data in 7+ days.`;
-    }
-
-    const prompt = `You are a warm, friendly health coach. Write a short push notification for a health app.
-
-User name: ${userName}
-Situation: ${context}
-
-Rules:
-- Title: max 50 chars, friendly, personal (use first name)
-- Body: max 100 chars, specific, actionable, empathetic
-- NO medical diagnoses, NO scary language
-- Sound like a caring friend, not a robot
-- Use 1 relevant emoji in body only
-
-Return ONLY valid JSON: {"title": "...", "body": "..."}`;
-
-    const raw = await makeAnthropicRequest(
-      [{ role: 'user', content: prompt }],
-      200, CLAUDE_HAIKU_MODEL, { feature: 'nudge_generation' }
-    );
-
-    const match = raw.match(/\{[\s\S]*?\}/);
-    if (match) {
-      const parsed = JSON.parse(match[0]);
-      if (parsed.title && parsed.body) return parsed;
-    }
-  } catch (e) {
-    console.error('Nudge AI generation failed:', e.message);
-  }
-
-  // Fallback messages
-  const fallbacks = {
-    followup_3d:   { title: `${userName}, check your progress 💪`, body: "3 days since your last report — see how your metrics are doing!" },
-    score_drop:    { title: `${userName}, let's bounce back 🌱`,   body: "Your health score dipped. Small steps today make a big difference!" },
-    inactivity_7d: { title: `We miss you, ${userName}! 👋`,        body: "Log your health today — consistency is the key to better health." },
+// ── Nudge copy ───────────────────────────────────────────────────────────────
+// Fixed copy from the content team's notification set (Nov 2026). This used to
+// be written per user by an AI call; fixed text keeps the brand voice exact and
+// removes one model call per nudge. Kept async so existing callers are unchanged.
+const generateNudgeMessage = async (userName, triggerType) => {
+  const copy = {
+    followup_3d:   { title: `${userName}, check in`,            body: "It's been 3 days since your last report. See what's moved." },
+    score_drop:    { title: 'Your score dipped',                body: "Small shifts add up. Here's where to start." },
+    inactivity_7d: { title: `${userName}, your data misses you`, body: 'A week without logs. Pick up where you left off.' },
   };
-  return fallbacks[triggerType] || fallbacks.inactivity_7d;
+  return copy[triggerType] || copy.inactivity_7d;
 };
 
 // ── Eligibility checks ───────────────────────────────────────────────────────
@@ -103,6 +62,7 @@ const getFollowupEligible = async () => {
 
   const reports = await HealthReport.find({
     status: 'completed',
+    ...OWN_REPORT_FILTER,
     reportDate: { $gte: fourDaysAgo, $lte: threeDaysAgo },
   }).select('user reportType reportDate aiAnalysis').lean();
 
@@ -267,8 +227,8 @@ const runNudgeCron = async () => {
   try {
     // Collect all eligible users across all trigger types
     const [followups, scoreDrops, inactive] = await Promise.all([
-      getFollowupEligible(),
-      getScoreDropEligible(),
+      [], // 3-day report follow-up removed 3 Dec
+      [], // "Your score dipped" turned off (3 Dec): reports no longer produce a score
       getInactivityEligible(),
     ]);
 

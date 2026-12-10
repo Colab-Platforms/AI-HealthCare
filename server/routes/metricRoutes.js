@@ -2,8 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
 const HealthMetric = require('../models/HealthMetric');
-const ActivityLog = require('../models/ActivityLog');
 const cache = require('../utils/cache');
+const { checkVitalReading } = require('../utils/vitalReading');
+const { rebuildVitalFindingsSafe } = require('../modules/health-profile/services/vitalFindings');
+const VITAL_TYPES = new Set(['blood_pressure', 'blood_sugar', 'hba1c']);
 
 // Helper function to add timeout to all queries for Vercel compatibility
 const withTimeout = (query, timeoutMs = 30000) => {
@@ -37,61 +39,45 @@ router.get('/summary/latest', protect, async (req, res) => {
     }
 });
 
+// "Has a doctor told you that you have high BP / diabetes?" from home readings
+// (4 Dec). GET: open questions (closed first if no longer true). POST
+// { answer: 'yes' | 'no', option? }: only "yes" adds the condition to HealthProfile.
+// Before '/:type' so "profile-questions" is not read as a metric type.
+router.get('/profile-questions', protect, async (req, res) => {
+    try {
+        const questions = require('../modules/health-profile/services/vitalProfileQuestions');
+        await questions.syncVitalQuestionsSafe(req.user._id);
+        const open = await require('../models/VitalQuestion')
+            .find({ user: req.user._id, status: 'pending' })
+            .select('key options question basedOn createdAt').lean();
+        res.json({ success: true, questions: open });
+    } catch (error) {
+        console.error('Error fetching vital questions:', error.message);
+        res.status(500).json({ success: false, message: 'Could not load questions' });
+    }
+});
+
+router.post('/profile-questions/:key', protect, async (req, res) => {
+    try {
+        const r = await require('../modules/health-profile/services/vitalProfileQuestions')
+            .answerVitalQuestion(req.user._id, req.params.key, req.body || {});
+        if (r.status !== 200) return res.status(r.status).json({ success: false, code: r.code, message: r.message, ...(r.question ? { question: r.question } : {}) });
+        // A "yes" also closes the same question on a lab report (8 Dec).
+        if ((req.body || {}).answer === 'yes') await require('../modules/health-profile/services/doctorQuestions').closeCovered(req.user._id);
+        res.json({ success: true, question: r.question });
+    } catch (error) {
+        console.error('Error answering vital question:', error.message);
+        res.status(500).json({ success: false, message: 'Could not save your answer' });
+    }
+});
+
 // Log a new health metric
 router.post('/', protect, async (req, res) => {
     try {
-        const { type, value, unit, readingContext, recordedAt, notes } = req.body;
-
-        console.log('Logging metric:', { userId: req.user._id, type, value, unit, readingContext });
-
-        // Validate required fields
-        if (!type || value === undefined || !unit) {
-            return res.status(400).json({
-                message: 'Missing required fields: type, value, unit'
-            });
-        }
-
-        // Create new metric
-        const metric = new HealthMetric({
-            userId: req.user._id,
-            type,
-            value: Number(value),
-            unit,
-            readingContext,
-            recordedAt: recordedAt ? new Date(recordedAt) : Date.now(),
-            notes
-        });
-
-        console.log('Saving metric to database...');
-        const savedMetric = await metric.save({ maxTimeMS: 30000 });
-        console.log('Metric saved successfully:', savedMetric._id);
-
-        // Log activity for glucose readings
-        if (type === 'blood_sugar') {
-            try {
-                await ActivityLog.create({
-                    user: req.user._id,
-                    action: `Logged glucose reading: ${value} ${unit}`,
-                    category: 'glucose',
-                    metadata: {
-                        metricType: type,
-                        value,
-                        unit,
-                        readingContext,
-                        notes
-                    },
-                    timestamp: new Date()
-                });
-            } catch (activityErr) {
-                console.error('Error logging activity:', activityErr.message);
-                // Don't fail the request if activity logging fails
-            }
-        }
-
-        // Clear dashboard cache to show latest values
-        await cache.delete(`dashboard:${req.user._id}`);
-
-        res.status(201).json(savedMetric);
+        // Same save as the AI coach chat (services/vitalLogService, 7 Dec).
+        const out = await require('../services/vitalLogService').saveVitalReading(req.user._id, req.body);
+        if (!out.ok) return res.status(out.status).json(out.code ? { code: out.code, message: out.message } : { message: out.message });
+        res.status(201).json(out.metric);
     } catch (error) {
         console.error('Error logging metric:', error.message, error.stack);
         res.status(500).json({
@@ -391,7 +377,10 @@ router.get('/history/:type/weekly', protect, async (req, res) => {
 // Specific logging routes for mobile apps that append /type to the URL
 router.post('/blood-pressure', protect, async (req, res) => {
     try {
-        const { systolic, diastolic, recordedAt } = req.body;
+        const { recordedAt } = req.body;
+        const check = checkVitalReading('blood_pressure', req.body);
+        if (!check.ok) return res.status(400).json({ code: 'INVALID_READING', message: check.message });
+        const { systolic, diastolic } = check.reading;
         const metric = new HealthMetric({
             userId: req.user._id,
             type: 'blood_pressure',
@@ -403,6 +392,7 @@ router.post('/blood-pressure', protect, async (req, res) => {
         });
         const saved = await metric.save();
         await cache.delete(`dashboard:${req.user._id}`);
+        await rebuildVitalFindingsSafe(req.user._id); // HealthProfile.vitalFindings
         res.status(201).json(saved);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -411,17 +401,20 @@ router.post('/blood-pressure', protect, async (req, res) => {
 
 router.post('/glucose', protect, async (req, res) => {
     try {
-        const { value, unit, type, recordedAt } = req.body;
+        const { type, recordedAt } = req.body;
+        const check = checkVitalReading('blood_sugar', { value: req.body.value, unit: req.body.unit || 'mg/dL' });
+        if (!check.ok) return res.status(400).json({ code: 'INVALID_READING', message: check.message });
         const metric = new HealthMetric({
             userId: req.user._id,
             type: 'blood_sugar',
-            value: Number(value),
-            unit: unit || 'mg/dL',
+            value: check.reading.value,
+            unit: check.reading.unit,
             readingContext: type || 'fasting',
             recordedAt: recordedAt ? new Date(recordedAt) : Date.now()
         });
         const saved = await metric.save();
         await cache.delete(`dashboard:${req.user._id}`);
+        await rebuildVitalFindingsSafe(req.user._id); // HealthProfile.vitalFindings
         res.status(201).json(saved);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -430,16 +423,19 @@ router.post('/glucose', protect, async (req, res) => {
 
 router.post('/hba1c', protect, async (req, res) => {
     try {
-        const { value, recordedAt } = req.body;
+        const { recordedAt } = req.body;
+        const check = checkVitalReading('hba1c', { value: req.body.value, unit: '%' });
+        if (!check.ok) return res.status(400).json({ code: 'INVALID_READING', message: check.message });
         const metric = new HealthMetric({
             userId: req.user._id,
             type: 'hba1c',
-            value: Number(value),
+            value: check.reading.value,
             unit: '%',
             recordedAt: recordedAt ? new Date(recordedAt) : Date.now()
         });
         const saved = await metric.save();
         await cache.delete(`dashboard:${req.user._id}`);
+        await rebuildVitalFindingsSafe(req.user._id); // HealthProfile.vitalFindings
         res.status(201).json(saved);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -486,6 +482,7 @@ router.delete('/:id', protect, async (req, res) => {
 
         // Clear dashboard cache
         await cache.delete(`dashboard:${req.user._id}`);
+        if (VITAL_TYPES.has(metric.type)) await rebuildVitalFindingsSafe(req.user._id);
 
         res.json({ success: true, message: 'Metric deleted successfully', deletedId: metricId });
     } catch (error) {

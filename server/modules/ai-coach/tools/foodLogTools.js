@@ -52,6 +52,11 @@ function buildEntry(mealLog, estimate, now = new Date()) {
         quantity: estimate?.quantity || '1 serving',
         nutrition,
         source,
+        // For the HealthProfile check (7 Dec): what the estimator saw, else the name.
+        dishes: (Array.isArray(estimate?.dishes) && estimate.dishes.length ? estimate.dishes : [{ name: estimate?.foodName || mealLog.description }])
+            .slice(0, 8)
+            .map((d) => ({ name: String(d.name || '').slice(0, 120), ingredients: (d.ingredients || []).map((g) => g?.name || g).slice(0, 20), allergens: d.allergens, dietType: d.dietType, tags: d.tags })),
+        totals: { sugar: est.sugar, sodium: est.sodium, protein: nutrition.protein, fat: nutrition.fats },
     };
 }
 
@@ -69,6 +74,18 @@ function createFoodLogTools({
         return out?.data || null;
     },
     saveMealLog = (args) => require('../../../services/foodLogService').saveMealLog(args),
+    deleteMealLog = (userId, id) => require('../../../controllers/nutritionController').deleteFoodLogInternal(userId, id),
+    // The same HealthProfile food rules the log / scan screens run (7 Dec):
+    // allergy, diet, medicine-food, report and home BP / sugar. Pure rules on
+    // the profile, not the activity guard service: the user is already in the
+    // chat, so no coach opener and no cooldown; the "save?" card shows them.
+    checkMealHealth = async (userId, entry) => {
+        const { loadProfile } = require('../../health-profile/services/profileReadService');
+        const foodRules = require('../../health-profile/services/activityGuard/foodRules');
+        const hp = await loadProfile(userId);
+        if (!hp) return [];
+        return foodRules.checkMeal({ dishes: entry.dishes, meal: entry.totals }, foodRules.foodFacts(hp), { mode: 'logged' });
+    },
     logger = console,
 } = {}) {
     // Returns the entry to confirm, or null when nothing usable was said.
@@ -85,7 +102,15 @@ function createFoodLogTools({
                 logger.warn(`[AICoach] food estimate failed: ${err.message}`);
             }
         }
-        return buildEntry(mealLog, estimate, now);
+        const entry = buildEntry(mealLog, estimate, now);
+        try {
+            const alerts = await checkMealHealth(userId, entry);
+            entry.warnings = (alerts || []).slice(0, 3).map((a) => ({ code: a.code, level: a.level, english: a.text?.english || '', hinglish: a.text?.hinglish || '' }));
+        } catch (err) {
+            logger.warn(`[AICoach] food health check failed: ${err.message}`);
+            entry.warnings = [];
+        }
+        return entry;
     }
 
     const estimate = (description, userId) => estimateFood(description, userId);
@@ -101,7 +126,13 @@ function createFoodLogTools({
         });
     }
 
-    return { prepare, save, estimate };
+    // "undo" (8 Dec): the same delete code as the food log screen. -> boolean
+    async function undo(userId, id) {
+        if (!id) return false;
+        return Boolean(await deleteMealLog(userId, id));
+    }
+
+    return { prepare, save, estimate, undo };
 }
 
 module.exports = { createFoodLogTools, buildEntry, describeEntry, mealTypeFromTime };

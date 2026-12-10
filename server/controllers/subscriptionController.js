@@ -9,6 +9,7 @@ const {
     issueInvoice, enqueueInvoice, processInvoice, sendInvoiceForPayment, MAX_ATTEMPTS: INVOICE_MAX_ATTEMPTS,
 } = require('../services/invoiceDeliveryService');
 const emailService = require('../services/emailService');
+const { sendToUser } = require('../services/fcmService');
 const { PAST_DUE_GRACE_DAYS } = require('../services/subscriptionLifecycleService');
 const { safeGrantForPayment } = require('../services/vaultStorageGrants');
 const { GRANT_SOURCE } = require('../services/shopifyOfferService');
@@ -326,6 +327,8 @@ exports.handleWebhook = async (req, res) => {
                 // Medical Vault: +storage for this paid month (idempotent per payment id; never throws).
                 await safeGrantForPayment({ userId: user._id, payment, planKey, periodEnd });
                 logPayment('webhook:plan_applied', { userId: user._id.toString(), planKey, billingCycle, via: 'payment.captured' });
+                // "Welcome to TAKE+" — once per user ever (later renewals don't re-welcome).
+                require('../services/lifecycleNotificationService').notifyTakePlusWelcome(user._id);
                 break;
             }
 
@@ -364,6 +367,7 @@ exports.handleWebhook = async (req, res) => {
                 // Medical Vault: +storage for this paid month (idempotent per payment id; never throws).
                 await safeGrantForPayment({ userId: user._id, payment, planKey, periodEnd });
                 logPayment('webhook:plan_applied', { userId: user._id.toString(), planKey, billingCycle, via: 'subscription.charged' });
+                require('../services/lifecycleNotificationService').notifyTakePlusWelcome(user._id);
                 break;
             }
 
@@ -385,6 +389,14 @@ exports.handleWebhook = async (req, res) => {
                                <p>We couldn't process your renewal payment for the ${user.subscription.plan} plan.
                                Please update your payment method within ${PAST_DUE_GRACE_DAYS} days to avoid losing access to paid features.</p>`,
                     }).catch((emailErr) => console.error('[Payment] webhook:past_due_email_failed', { userId: user._id.toString(), message: emailErr.message }));
+
+                    // Push alongside the email. Inside the status check above, so a
+                    // webhook retry for the same failure doesn't push twice.
+                    sendToUser(user._id, {
+                        title: 'Payment didn\'t go through',
+                        body: 'Update your card to keep TAKE+ running.',
+                        data: { type: 'payment_failed' },
+                    }).catch((pushErr) => console.error('[Payment] webhook:past_due_push_failed', { userId: user._id.toString(), message: pushErr.message }));
                 }
                 break;
             }

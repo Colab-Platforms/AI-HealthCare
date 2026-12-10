@@ -5,6 +5,12 @@ const {
     MIRRORED_SECTIONS, SCALAR_LEGACY_PATHS, ONBOARDING_GOALS,
 } = require('./profileMapper');
 const { mongoRepo, VersionConflictError } = require('./profileRepo');
+const { computeTargets, sameTargets, checkPace, paceWarning, paceDetails } = require('./goalTargets');
+
+// Goal fields that set the weight pace: changing any of them re-asks for consent.
+const PACE_FIELDS = ['weightDirection', 'targetWeightKg', 'targetDate', 'paceKgPerWeek', 'fitnessFocus'].map((k) => `goals.${k}`);
+// Goal fields only the server sets.
+const SERVER_ONLY_FIELDS = { goals: ['unsafePaceAcknowledged'] };
 
 // The ONLY write path for health profile data (onboarding, profile edit, chat,
 // devices). Every call, in one transaction:
@@ -20,6 +26,23 @@ class ProfileInputError extends Error {
         super(message);
         this.status = 400;
         this.code = 'PROFILE_INVALID_INPUT';
+    }
+}
+
+// The goal asks for a weight pace above the safe cap and the user has not
+// confirmed it. Same 422 contract as POST/PUT /api/nutrition/goals.
+class PaceConsentError extends Error {
+    constructor(rateCheck) {
+        super(paceWarning(rateCheck));
+        this.status = 422;
+        this.code = 'PACE_CONSENT_REQUIRED';
+        this.details = {
+            requiresConsent: true,
+            warningMessage: this.message,
+            requestedWeeklyRate: rateCheck.requestedWeeklyRate,
+            maxRate: rateCheck.maxRate,
+            ...paceDetails(rateCheck),
+        };
     }
 }
 
@@ -40,6 +63,9 @@ const ITEM_KEY = {
     allergies: 'allergen',
     surgeries: 'name',
     familyHistory: 'condition',
+    disabilities: 'name',
+    intolerances: 'name',
+    mentalHealth: 'name',
 };
 
 // Settable keys per scalar section, read from the schema so the two can't drift.
@@ -47,7 +73,9 @@ const SCALAR_KEYS = Object.fromEntries(SCALAR_SECTIONS.map((section) => {
     const keys = Object.keys(HealthProfile.schema.paths)
         .filter((p) => p.startsWith(`${section}.`) && !p.startsWith(`${section}.meta`))
         .map((p) => p.slice(section.length + 1));
-    return [section, keys];
+    // A nested group (diet.mealPatterns) is set as one object: its parent key counts.
+    const parents = keys.filter((k) => k.includes('.')).map((k) => k.split('.')[0]);
+    return [section, [...new Set([...keys, ...parents])]];
 }));
 
 const getPath = (obj, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -68,6 +96,7 @@ function legacyEqual(a, b) {
 }
 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const isSet = (v) => v !== undefined && v !== null && v !== '';
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const norm = (s) => String(s || '').trim().toLowerCase();
 
@@ -91,6 +120,37 @@ function validated(profile) {
         throw new ProfileInputError(details || err.message);
     }
     return doc.toObject({ depopulate: true, versionKey: false });
+}
+
+// Recalculates profile.targets (calories, macros) from the profile in hand.
+// Returns true if they changed. A calculator error never blocks the user's
+// edit: the old targets stay and the error is logged.
+function refreshTargets(profile, at, userId, logger = console) {
+    try {
+        const next = computeTargets(profile, at);
+        if (sameTargets(profile.targets, next)) return false;
+        if (next) profile.targets = next;
+        else delete profile.targets;
+        return true;
+    } catch (err) {
+        logger.error(`[HealthProfile] targets not recalculated for user ${userId}: ${err.message}`);
+        return false;
+    }
+}
+
+// Weight pace consent, decided on the profile as it will be saved. Unsafe and
+// not confirmed: throws (nothing is saved). Unsafe and confirmed: recorded on
+// the goal. Safe: an old confirmation is dropped, so the next unsafe pace asks again.
+// The calorie formula caps the pace either way; consent is about telling the user.
+function applyPaceConsent(profile, at, acknowledged) {
+    const rate = checkPace(profile, at);
+    profile.goals = profile.goals || {};
+    if (!rate.isUnsafe) {
+        delete profile.goals.unsafePaceAcknowledged;
+        return;
+    }
+    if (!acknowledged) throw new PaceConsentError(rate);
+    profile.goals.unsafePaceAcknowledged = true;
 }
 
 function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfterCommit, now = () => new Date() } = {}) {
@@ -119,8 +179,14 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
                 throw new VersionConflictError();
             }
 
-            const { sections = [], changes = [], value } = await mutate(profile, { session, now: now() }) || {};
+            const ctxNow = now();
+            const { sections: touched = [], changes = [], value } = await mutate(profile, { session, now: ctxNow }) || {};
             if (changes.length === 0 && stored) return { profile: stored, changed: false, value };
+            const sections = [...touched];
+            // A new weight pace above the safe cap needs the user's OK (rolls the write back).
+            if (changes.some((c) => PACE_FIELDS.includes(c.field))) applyPaceConsent(profile, ctxNow, opts.acknowledgeUnsafe === true);
+            // Derived targets follow the facts saved in this same write.
+            if (refreshTargets(profile, ctxNow, userId)) sections.push('targets');
             // Built from legacy data just now: record that in the audit log too.
             if (!stored && !changes.some((c) => c.action === 'create')) {
                 changes.unshift({ field: '*', action: 'create', newValue: null });
@@ -140,7 +206,7 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
             return { profile: toSave, changed: true, sections, value };
         }, outerSession);
 
-        if (result.changed && !outerSession) await afterCommit(userId, result.sections);
+        if (result.changed && !outerSession) await afterCommit(userId, result.sections, result.profile);
         return result;
     }
 
@@ -176,7 +242,8 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
     // Several scalar sections in one transaction, one version bump
     // (e.g. a health goal sets basic.age + body.heightCm/weightKg together).
     // A value of null or '' unsets the field.
-    async function updateSections(userId, sectionsData, { source, verified = true, session, expectedVersion } = {}) {
+    // acknowledgeUnsafe: the user confirmed a weight pace above the safe cap (422 otherwise).
+    async function updateSections(userId, sectionsData, { source, verified = true, session, expectedVersion, acknowledgeUnsafe } = {}) {
         if (!sectionsData || typeof sectionsData !== 'object' || Array.isArray(sectionsData)) {
             throw new ProfileInputError('sections must be an object');
         }
@@ -187,9 +254,14 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
             if (!data || typeof data !== 'object' || Array.isArray(data)) throw new ProfileInputError('data must be an object');
             const unknown = Object.keys(data).filter((k) => !SCALAR_KEYS[section].includes(k));
             if (unknown.length) throw new ProfileInputError(`Unknown fields for ${section}: ${unknown.join(', ')}`);
+            const serverOnly = Object.keys(data).filter((k) => (SERVER_ONLY_FIELDS[section] || []).includes(k));
+            if (serverOnly.length) throw new ProfileInputError(`Set by the server, not allowed: ${serverOnly.join(', ')}`);
+            if (section === 'goals' && isSet(data.targetDate) && isSet(data.paceKgPerWeek)) {
+                throw new ProfileInputError('Send either targetDate or paceKgPerWeek, not both');
+            }
         }
 
-        return write(userId, { source, session, expectedVersion }, async (profile, ctx) => {
+        return write(userId, { source, session, expectedVersion, acknowledgeUnsafe }, async (profile, ctx) => {
             const sections = [];
             const changes = [];
             for (const [section, data] of entries) {
@@ -202,6 +274,16 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
                     if (next === undefined) delete current[key];
                     else current[key] = next;
                     touched = true;
+                }
+                // Pace and target date say the same thing (how fast): the one just set wins,
+                // the other is cleared, so the profile never shows a pace the formula ignores.
+                if (section === 'goals') {
+                    for (const [setKey, otherKey] of [['paceKgPerWeek', 'targetDate'], ['targetDate', 'paceKgPerWeek']]) {
+                        if (!isSet(data[setKey]) || current[otherKey] === undefined) continue;
+                        changes.push({ field: `goals.${otherKey}`, action: 'set', oldValue: clone(current[otherKey]), newValue: undefined });
+                        delete current[otherKey];
+                        touched = true;
+                    }
                 }
                 if (!touched) continue;
                 current.meta = { source, verified, updatedAt: ctx.now };
@@ -309,7 +391,8 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
     // Reverts one change. Only the latest change still in effect for that field
     // can be undone, so an undo never silently discards a newer edit.
     async function undo(userId, historyId, { source = 'manual', session } = {}) {
-        return write(userId, { source, session }, async (profile, ctx) => {
+        // An undo goes back to a goal the user already saw (and confirmed, if its pace was unsafe).
+        return write(userId, { source, session, acknowledgeUnsafe: true }, async (profile, ctx) => {
             const entry = await repo.loadHistory(userId, historyId, ctx.session);
             if (!entry) throw new ProfileNotFoundError('Change not found');
             if (entry.undoneAt || entry.action === 'undo' || entry.action === 'create') {
@@ -375,10 +458,18 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
     //   - lossy values keep their detail when unchanged (smoking "never" stays
     //     "never" while the legacy boolean is still false).
     // Idempotent and self-healing: any earlier drift is fixed by the next call.
-    async function syncFromLegacy(userId, { source = 'manual', session } = {}) {
+    // `legacy`: the old-app profile as the request left it ({ profile }). Needed once
+    // HEALTH_PROFILE_ONLY=true: User no longer stores the health keys, so reading
+    // them back would look like every fact was removed.
+    async function syncFromLegacy(userId, { source = 'manual', session, legacy: given } = {}) {
         assertSource(source);
+        // Safety net: with HEALTH_PROFILE_ONLY=true the stored User holds no health
+        // keys, so a sync from it would delete every fact. Only a given profile counts.
+        if (!given && process.env.HEALTH_PROFILE_ONLY === 'true') {
+            return { changed: false, sections: [], skipped: 'health_profile_only' };
+        }
         return write(userId, { source, session }, async (profile, ctx) => {
-            const legacy = await repo.loadLegacyUser(userId, ctx.session);
+            const legacy = given || await repo.loadLegacyUser(userId, ctx.session);
             if (!legacy) throw new ProfileNotFoundError('User not found');
             const candidate = fromLegacyUser(legacy, source, ctx.now);
             const sections = [];
@@ -393,7 +484,7 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
                     const current = profile[section] || {};
                     let touched = false;
                     for (const [key, legacyPath] of Object.entries(SCALAR_LEGACY_PATHS[section])) {
-                        if (!changedPaths.includes(legacyPath)) continue;
+                        if (!changedPaths.some((p) => p === legacyPath || p.startsWith(`${legacyPath}.`))) continue;
                         let next = candidate[section]?.[key];
                         // Goals the onboarding list can't hold (from chat) are kept.
                         if (section === 'goals' && key === 'primary') {
@@ -460,19 +551,81 @@ function createProfileWriteService({ repo = mongoRepo, afterCommit = defaultAfte
         });
     }
 
-    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy };
+    // Recalculates `targets` without any other change (a formula / default
+    // change, e.g. the "maintain" default of 1 Dec). Same write path: version
+    // bump, history entry (not undoable), copies + today's summary after commit.
+    async function recalculateTargets(userId, { source = 'migration', session } = {}) {
+        return write(userId, { source, session }, async (profile, ctx) => {
+            const next = computeTargets(profile, ctx.now);
+            if (sameTargets(profile.targets, next)) return { changes: [] };
+            return { changes: [{ field: 'targets', action: 'recalculate', oldValue: clone(profile.targets), newValue: clone(next) }] };
+        });
+    }
+
+    // Out-of-range markers from the user's own reports (services/labFindings.js
+    // builds them). Derived like `targets`: only this writes it; it never
+    // touches conditions, goals or medicines. No write when nothing moved.
+    async function setLabFindings(userId, findings, { source = 'report', session } = {}) {
+        const { sameFindings } = require('./labFindings');
+        return write(userId, { source, session }, async (profile, ctx) => {
+            const next = { items: findings?.items || [], latestReportDate: findings?.latestReportDate || undefined, computedAt: ctx.now };
+            if (sameFindings(profile.labFindings, next)) return { changes: [] };
+            const old = profile.labFindings;
+            profile.labFindings = next;
+            return {
+                sections: ['labFindings'],
+                changes: [{ field: 'labFindings', action: 'recalculate', oldValue: (old?.items || []).map((i) => i.key), newValue: next.items.map((i) => i.key) }],
+            };
+        });
+    }
+
+    // Home BP / sugar / HbA1c summary (services/vitalFindings.js builds it).
+    // Derived like labFindings; no write when nothing moved.
+    async function setVitalFindings(userId, findings, { source = 'manual', session } = {}) {
+        const { sameVitals } = require('./vitalFindings');
+        return write(userId, { source, session }, async (profile, ctx) => {
+            const next = { ...findings, computedAt: ctx.now };
+            if (sameVitals(profile.vitalFindings, next)) return { changes: [] };
+            const status = (f) => ['bp', 'fastingSugar', 'hba1c'].map((k) => (f?.[k] ? `${k}:${f[k].status}` : null)).filter(Boolean);
+            const old = profile.vitalFindings;
+            profile.vitalFindings = next;
+            return {
+                sections: ['vitalFindings'],
+                changes: [{ field: 'vitalFindings', action: 'recalculate', oldValue: status(old), newValue: status(next) }],
+            };
+        });
+    }
+
+    return { createFromOnboarding, ensureProfile, updateSection, updateSections, addItem, updateItem, removeItem, markNone, undo, syncFromLegacy, recalculateTargets, setLabFindings, setVitalFindings };
 }
 
-// Clears what was derived from the old profile. Never throws: the write has
-// already committed, and caches expire on their own.
-async function defaultAfterCommit(userId) {
+// Sections whose change can move a goal number.
+const GOAL_INPUT_SECTIONS = ['goals', 'targets', 'basic', 'body', 'lifestyle', 'conditions', 'diabetes'];
+
+// Clears what was derived from the old profile and, with GOALS_IN_PROFILE=true,
+// copies the goal to the old stores (goalProjection). Never throws: the write
+// has already committed, and caches expire on their own. Callers that write in
+// their own transaction call this (invalidateProfileCaches) after THEIR commit,
+// without sections / profile: then the goal is copied from the stored profile.
+async function defaultAfterCommit(userId, sections, profile) {
+    if (!sections || sections.some((s) => GOAL_INPUT_SECTIONS.includes(s))) {
+        const projection = require('./goalProjection');
+        await projection.projectGoals(userId, { profile });
+        // Calories / macros changed: today's nutrition summary shows the new goal now, not after the next log.
+        if (!sections || sections.includes('targets')) await projection.refreshTodaySummary(userId);
+    }
     try {
         require('../../../utils/userCache').invalidate(userId);
+        require('./profileReadService').invalidateProfileCache(userId);
         const cache = require('../../../utils/cache');
         const { invalidateUserHealthCache } = require('../../../utils/cacheKeys');
         await Promise.all([
             cache.deletePattern(`profile:ctx:${userId}:*`),
             invalidateUserHealthCache(userId),
+            // Exercise calories / age targets read these (exerciseController, 15 min):
+            // a new weight or date of birth counts from the next log, not 15 min later.
+            cache.delete(`user_weight:${userId}`),
+            cache.delete(`user_age:${userId}`),
         ]);
     } catch (err) {
         console.error('[HealthProfile] cache invalidation failed:', err.message);
@@ -486,5 +639,6 @@ module.exports = {
     invalidateProfileCaches: defaultAfterCommit,
     ProfileInputError,
     ProfileNotFoundError,
+    PaceConsentError,
     VersionConflictError,
 };
