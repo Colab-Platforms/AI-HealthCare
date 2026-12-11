@@ -415,6 +415,7 @@ try {
     { path: "/api/app-version", module: "./routes/appVersionRoutes" },
     { path: "/api/support", module: "./routes/supportRoutes" },
     { path: "/api/waitlist", module: "./routes/waitlistRoutes" },
+    { path: "/api/shareholders", module: "./routes/shareholderRoutes" }, // public unsubscribe link from the shareholder email
     { path: "/api/creator", module: "./routes/creatorRoutes" },
     { path: "/api/subscription", module: "./routes/subscriptionRoutes" },
     { path: "/api/shop", module: "./modules/shop/routes" }, // Shop: catalog, cart, Fastrr catalog pull
