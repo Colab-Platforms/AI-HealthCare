@@ -267,7 +267,7 @@ const Demo = () => {
           className="mt-16 px-6 py-4 bg-landing-primary-hover border-2 uppercase font-landing-accent rounded-full hover:bg-landing-primary transition flex items-center hover:text-white"
         >
           <Link
-            to="/register"
+            to="/" /* to="/register" */
             className="flex text-sm items-center font-landing-title text-white"
           >
             Try Demo

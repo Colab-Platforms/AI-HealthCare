@@ -124,8 +124,13 @@
   "redirects": [
     {
       "source": "/register",
-      "destination": "/waitlist",
-      "permanent": false
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/login",
+      "destination": "/",
+      "permanent": true
     }
   ],
   "rewrites": [
@@ -137,7 +142,6 @@
       "source": "/api/:path*",
       "destination": "/api/index.js"
     },
-    { "source": "/login", "destination": "/spa.html" },
     { "source": "/forgot-password", "destination": "/spa.html" },
     { "source": "/dashboard", "destination": "/spa.html" },
     { "source": "/upload", "destination": "/spa.html" },
@@ -175,6 +179,7 @@
     { "source": "/super-admin", "destination": "/spa.html" },
     { "source": "/super-admin/:path*", "destination": "/spa.html" },
     { "source": "/doctor", "destination": "/spa.html" },
-    { "source": "/doctor/:path*", "destination": "/spa.html" }
+    { "source": "/doctor/:path*", "destination": "/spa.html" },
+    { "source": "/(.*)", "destination": "/api/not-found" }
   ]
 }

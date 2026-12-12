@@ -107,7 +107,8 @@ const redirectToLoginIfPrivate = () => {
     window.location.href = `/admin-login?role=${role}`;
     return;
   }
-  window.location.href = '/login';
+  // window.location.href = '/login';
+  window.location.href = '/';
 };
 
 api.interceptors.response.use(

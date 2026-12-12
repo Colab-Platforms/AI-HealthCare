@@ -33,7 +33,7 @@ const Hero = () => {
                 </h1>
                 <Link
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
-                  to={"/register"}
+                  to="/" /* to="/register" */
                 >
                   Get Started Free
                 </Link>
@@ -66,7 +66,7 @@ const Hero = () => {
                   </span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Get Started Free
@@ -110,7 +110,7 @@ const Hero = () => {
                   </span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Get Started Free
@@ -154,7 +154,7 @@ const Hero = () => {
                   </span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Get Started Free
