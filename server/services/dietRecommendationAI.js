@@ -117,7 +117,7 @@ const JAIN_SYSTEM_RULE =
 // the two paths cannot drift apart again (the single-meal prompt used to have
 // no naming rule at all, which is where the odd names came from).
 const NAMING_RULE =
-  '"name" is the ordinary name of the dish as an Indian home would say it, e.g. "Moong Dal Chilla with Mint Chutney" or "Roti, Lauki Sabzi and Dal". NEVER add a place, "Style", "Special", "Authentic", "Homestyle", "Healthy", "Fit" or "Delight"; never use the user\'s city or state in the name or description. If a regional name needs a gloss, one short parenthesis of at most 3 words is allowed. Keep it under 60 characters.';
+  '"name" is the ordinary name of the dish as an Indian home would say it, e.g. "Moong Dal Chilla with Mint Chutney" or "Roti, Lauki Sabzi and Dal". NEVER add a place, "Style", "Special", "Authentic", "Homestyle", "Healthy", "Fit" or "Delight"; never use the user\'s city or state in the name or description. If a regional name needs a gloss, one short parenthesis of at most 3 words is allowed. At most 5 words: the main dish, plus one accompaniment only if the name stays within 5 words ("Idli Sambar", "Dal, Roti and Bhindi", "Egg Curry with Rice"); put the other sides in "portionSize" / "description".';
 const GENUINE_RULE =
   'Every dish must be simple, genuine Indian home cooking that is cooked on an ordinary day. No restaurant-only, festival-only, continental, western or fusion dishes (no pasta, burgers, avocado toast, quinoa, salmon, smoothie bowls, etc.).';
 const INGREDIENTS_RULE =
@@ -190,6 +190,51 @@ const NUTRIENT_FIELDS_JSON = '"calories": 0, "protein": 0, "carbs": 0, "fats": 0
  * @param {string} [promptExtension]
  * @returns {{prompt: string, systemPrompt: string, constraints: object, dailyCalories: number}}
  */
+// Diabetic plans: the macro targets were only a line in the prompt and never
+// checked, so plans came back at ~60% carbs, mostly white rice / idli / appam
+// (staging, 11 Dec). Carbs and protein are now a per-meal budget, stated in the
+// prompt and checked in the audit (a meal over budget is repaired).
+const CARB_SLACK = 1.2;     // a meal may run 20% over its share of the day's carbs
+const PROTEIN_FLOOR = 0.6;  // and must reach 60% of its share of the day's protein
+
+function macroBudget(userData) {
+  if (!userData?.diabetesInfo) return null;
+  const g = userData.nutritionGoals || {};
+  const kcal = Number(g.dailyCalories) || 0;
+  const carbs = Number(g.carbs) || 0;
+  if (!kcal || !carbs) return null;
+  return { kcal, carbs, protein: Number(g.protein) || 0 };
+}
+
+function mealMacroLimits(budget, mealKcal) {
+  const share = (Number(mealKcal) || 0) / budget.kcal;
+  return {
+    maxCarbs: Math.round(budget.carbs * share * CARB_SLACK),
+    minProtein: Math.round(budget.protein * share * PROTEIN_FLOOR),
+  };
+}
+
+function diabeticMealRule(budget, mealKcal) {
+  const limits = mealKcal ? mealMacroLimits(budget, mealKcal) : null;
+  const target = limits
+    ? `This meal: carbs at most ${limits.maxCarbs} g, protein at least ${limits.minProtein} g.`
+    : `The day's carbs must stay at or under ${budget.carbs} g and protein reach about ${budget.protein} g; split both across meals in proportion to each meal's calories (a meal may not exceed its carb share by more than 20%).`;
+  return `DIABETES (MANDATORY, the user has diabetes): ${target} Rice, idli, dosa, appam, puttu, idiyappam, upma, poha and chapati come in ONE modest portion (about 1 small katori cooked rice ~100 g, or 2 idli / 1 dosa / 2 chapati); prefer red or brown rice, millets, oats and whole wheat over white rice and maida. Fill the rest of the plate with dal, vegetables and a protein the diet type allows (egg, paneer, curd, sprouts, chana, soya, fish/chicken only if allowed). No sugar, jaggery, honey or sweets. Reach the calorie target with protein, vegetables and healthy fats, never with extra starch.`;
+}
+
+// Fat / BP limits (11 Dec), the same numbers the Food DB generator enforces:
+// saturated fat under 10% of calories for everyone, sodium at most 2000 mg a day with high BP.
+const HYPERTENSION_RE = /hypertension|high blood pressure|\bbp\b/i;
+function fatSodiumRule(userData, dailyCalories) {
+  const satFat = Math.round((dailyCalories * 0.10) / 9);
+  const fats = Number(userData.nutritionGoals?.fats) || null;
+  const bp = (userData.medicalConditions || []).some((c) => HYPERTENSION_RE.test(String(c)));
+  return [
+    `FAT (MANDATORY): ${fats ? `total fat about ${fats} g a day, ` : ''}saturated fat under ${satFat} g a day (ghee, butter, cream, coconut, paneer and cheese in small amounts; cook in a little oil).`,
+    bp ? 'HIGH BLOOD PRESSURE (MANDATORY): sodium at most 2000 mg a day: no pickle, papad, ready masala mixes or extra salt; light salt in cooking.' : '',
+  ].filter(Boolean).join(' ');
+}
+
 function buildPlanPrompts(userData, promptExtension = '') {
   const { age, gender, weight, height, currentBMI, bmiGoal, activityLevel, nutritionGoals, medicalConditions, allergies, diabetesInfo, alcoholContext, alcoholSummary, lifestyle, country, region, state, city, dietaryPreference, goal, tdee } = userData;
   const isDiabetic = !!diabetesInfo;
@@ -201,6 +246,7 @@ function buildPlanPrompts(userData, promptExtension = '') {
 
   const constraints = deriveConstraints(userData);
   const { prefs, jain, avoidTerms } = constraints;
+  constraints.macro = macroBudget(userData);
 
   const prefContext = buildPreferenceContext(prefs, jain);
   const dietaryConstraintSystem = buildDietaryConstraintSystem(prefs);
@@ -278,6 +324,7 @@ REQUIREMENTS:
    ${SLOT_GUIDANCE.lunch}
    ${SLOT_GUIDANCE.dinner}
 12. ${INGREDIENTS_RULE}
+${constraints.macro ? `12b. ${diabeticMealRule(constraints.macro)}\n` : ''}12c. ${fatSodiumRule(userData, dailyCalories)}
 ${catalog ? `13. ${catalog}\n` : ''}${promptExtension ? `14. ${promptExtension}\n` : ''}
 JSON output ONLY. No markdown. Exact calorie math is mandatory.`;
 
@@ -304,19 +351,45 @@ function prepareMealPlan(mealPlan, constraints) {
  *
  * @returns {{slot: string, index: number, meal: object, hard: string[], soft: string[]}[]}
  */
+/** Keys of a meal's dishes: Food DB dish ids when present (any name), else the name. */
+const DISH_ITEM_ROLES = new Set(['bfMain', 'dal', 'sabzi', 'oneDish', 'nonveg']);
+function dishKeys(meal) {
+  const ids = (meal?.items || []).filter((i) => i?.foodId && DISH_ITEM_ROLES.has(i.role)).map((i) => i.name || i.foodId);
+  if (ids.length) return ids.map((k) => String(k).trim().toLowerCase());
+  const name = typeof meal?.name === 'string' ? meal.name.trim().toLowerCase() : '';
+  return name ? [name] : [];
+}
+
+/** Per day index: Map(dish key -> how many meals of that day contain it). */
+function dayDishKeys(mealPlan) {
+  const days = Math.max(0, ...MEAL_TYPES.map((s) => (mealPlan?.[s] || []).length));
+  return Array.from({ length: days }, (_, d) => {
+    const count = new Map();
+    for (const s of MEAL_TYPES) {
+      for (const k of new Set(dishKeys(mealPlan?.[s]?.[d]))) count.set(k, (count.get(k) || 0) + 1);
+    }
+    return count;
+  });
+}
+
 function auditMealPlan(mealPlan, constraints, dailyTarget) {
   const issues = [];
+  // A dish may come back on another day (11 Dec, product rule), never twice on the same day.
+  const dayDishes = dayDishKeys(mealPlan);
   for (const slot of MEAL_TYPES) {
-    const seen = new Set();
     (mealPlan?.[slot] || []).forEach((meal, index) => {
       const { hard, soft } = checkMeal({
         meal, slot, diet: constraints.diet, jain: constraints.jain,
         avoidTerms: constraints.avoidTerms, location: constraints.location, dailyTarget,
       });
-      const key = typeof meal?.name === 'string' ? meal.name.trim().toLowerCase() : '';
-      if (key) {
-        if (seen.has(key)) soft.push('repeats a dish already used for this meal type');
-        seen.add(key);
+      const dup = dishKeys(meal).find((k) => dayDishes[index].get(k) > 1);
+      if (dup) soft.push(`repeats a dish already served the same day (${dup})`);
+      if (constraints.macro && meal) {
+        const { maxCarbs, minProtein } = mealMacroLimits(constraints.macro, meal.calories);
+        const carbs = Number(meal.carbs) || 0;
+        const protein = Number(meal.protein) || 0;
+        if (carbs > maxCarbs) soft.push(`too many carbs for a diabetic user (${carbs} g, limit ${maxCarbs} g): smaller starch portion, more dal / vegetables / protein`);
+        if (minProtein && protein < minProtein) soft.push(`too little protein (${protein} g, need at least ${minProtein} g)`);
       }
       if (hard.length || soft.length) issues.push({ slot, index, meal, hard, soft });
     });
@@ -597,7 +670,7 @@ REQUIREMENTS:
 7. ${favoritesLine}
 8. ${avoidLine}
 9. Must be a genuinely different dish from anything just listed as already-used — but still an ordinary, commonly cooked dish, never an exotic one.
-10. ${SLOT_GUIDANCE[mealType] || ''}
+10. ${SLOT_GUIDANCE[mealType] || ''}${macroBudget(userData) ? `\n10b. ${diabeticMealRule(macroBudget(userData), remainingCalories)}` : ''}
 11. DISH NAMING (MANDATORY): ${NAMING_RULE}
 12. ${GENUINE_RULE}
 13. ${INGREDIENTS_RULE}
@@ -693,5 +766,6 @@ dietRecommendationAI.buildPlanPrompts = buildPlanPrompts;
 dietRecommendationAI.deriveConstraints = deriveConstraints;
 dietRecommendationAI.auditMealPlan = auditMealPlan;
 dietRecommendationAI.prepareMealPlan = prepareMealPlan;
+dietRecommendationAI.mealMacroLimits = mealMacroLimits;
 
 module.exports = dietRecommendationAI;

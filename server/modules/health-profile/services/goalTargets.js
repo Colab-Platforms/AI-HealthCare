@@ -90,6 +90,46 @@ function goalInputs(profile, now = new Date()) {
 
 const r = (v) => (Number.isFinite(v) ? Math.round(v) : undefined);
 
+// ── Clinical guards (11 Dec) ────────────────────────────────────────────────
+// The formulas are for healthy adults. Kidney disease needs LESS protein (a
+// high-protein target can harm), dialysis needs more, and pregnancy / under-18
+// need their own numbers. Same condition words as safetyConstraints / waterTargets.
+// Kidney DISEASE only: a kidney stone is not a reason to cap protein.
+const KIDNEY_RE = /\bckd\b|chronic kidney|kidney (disease|failure|condition|problem|damage|impairment)|renal (disease|failure|insufficiency|impairment)|nephropathy|nephrotic|nephritis/i;
+const DIALYSIS_RE = /dialysis/i;
+const PREGNANCY_RE = /pregnan|lactat|breast ?feed/i;
+const KIDNEY_PROTEIN_PER_KG = 0.8; // non-dialysis CKD guidance
+
+function activeConditionNames(profile) {
+    return (profile.conditions?.items || [])
+        .filter((c) => c && c.status !== 'resolved')
+        .map((c) => String(c.name || ''));
+}
+
+/**
+ * Applies the guards to computed macros. Pure. Returns { macros, cautions }.
+ * Kidney (not dialysis): protein at most 0.8 g/kg (goal weight when losing), the
+ * freed calories go to carbs so the calorie target is unchanged.
+ */
+function clinicalGuards(profile, fields, macros) {
+    const names = activeConditionNames(profile);
+    const cautions = [];
+    let out = macros;
+    const dialysis = names.some((n) => DIALYSIS_RE.test(n));
+    if (dialysis) cautions.push('dialysis');
+    if (!dialysis && names.some((n) => KIDNEY_RE.test(n))) {
+        cautions.push('kidney');
+        const kg = Math.min(fields.currentWeight, fields.targetWeight || fields.currentWeight);
+        const cap = Math.round(kg * KIDNEY_PROTEIN_PER_KG);
+        if (Number.isFinite(macros.protein) && macros.protein > cap) {
+            out = { ...macros, protein: cap, carbs: (macros.carbs || 0) + (macros.protein - cap) };
+        }
+    }
+    if (names.some((n) => PREGNANCY_RE.test(n))) cautions.push('pregnancy');
+    if (fields.age < 18) cautions.push('under_18');
+    return { macros: out, cautions };
+}
+
 function computeTargets(profile, now = new Date()) {
     const input = goalInputs(profile, now);
     if (!input) return null;
@@ -114,6 +154,8 @@ function computeTargets(profile, now = new Date()) {
         recomp.calculateMacros();
         macros = recomp.macroTargets || {};
     }
+    const guarded = clinicalGuards(profile, fields, macros);
+    macros = guarded.macros;
 
     return {
         goalType: fields.goalType,
@@ -127,6 +169,7 @@ function computeTargets(profile, now = new Date()) {
         weeklyRateKg: Number.isFinite(draft.weeklyRateKg) ? draft.weeklyRateKg : 0,
         calorieSource: manual ? 'manual' : 'auto',
         ...(input.isDefault ? { isDefault: true } : {}),
+        ...(guarded.cautions.length ? { cautions: guarded.cautions } : {}),
         computedAt: now,
     };
 }
@@ -170,4 +213,4 @@ function sameTargets(a, b) {
     return strip(a) === strip(b);
 }
 
-module.exports = { computeTargets, checkPace, paceWarning, paceDetails, goalInputs, goalTypeOf, activityOf, sameTargets };
+module.exports = { computeTargets, clinicalGuards, checkPace, paceWarning, paceDetails, goalInputs, goalTypeOf, activityOf, sameTargets };

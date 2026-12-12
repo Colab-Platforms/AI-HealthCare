@@ -229,6 +229,9 @@ const healthProfileSchema = new mongoose.Schema({
         weeklyRateKg: Number,           // pace actually used, after the safety cap
         calorieSource: { type: String, enum: ['auto', 'manual'] },
         isDefault: Boolean,             // no goal chosen yet: calories to keep the current weight
+        // Why these numbers need a doctor's word (11 Dec): kidney (protein capped),
+        // dialysis, pregnancy, under_18. Absent when there is none.
+        cautions: { type: [String], default: undefined },
         computedAt: Date,
     },
 

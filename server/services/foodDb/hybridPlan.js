@@ -31,6 +31,7 @@ const MAX_NEW_FOODS = 8; // per plan: each unknown dish costs one fallback call
 const MODEL_MAX_TOKENS = 3000;
 const AI_SOURCE = 'ai_db';
 const FIXED_ROLES = new Set(['curd', 'salad', 'chutney']);
+const MEDICAL_CAPS = ['carbsMax', 'sodiumMax'];
 const EGG_DISH = /\b(egg|eggs|omelette|omelet|bhurji|anda)\b/i;
 
 const DIET_LINES = {
@@ -80,7 +81,15 @@ function buildPrompt(userData, ctx, mealPlan, slots, budgets) {
   const toWrite = slots.map((s) => {
     const kcal = budgets.get(`${s.day}:${s.slot}`);
     const protein = ctx.proteinGoal ? `, about ${Math.round(ctx.proteinGoal * SLOT_SHARES[s.slot])} g protein` : '';
-    return `- day ${s.day + 1} ${s.slot}: about ${kcal} kcal${protein}`;
+    // Diabetes: the fitter caps this meal's carbs; tell the model the same number so it picks
+    // dishes that can meet it (it chose idiyappam + kala chana, 93 g against a 62 g cap).
+    const limits = G.macroLimits(ctx, kcal);
+    const carbs = [
+      limits?.carbsMax ? `at most ${Math.round(limits.carbsMax)} g carbs (diabetes: one modest starch portion, more dal / vegetables / protein)` : '',
+      limits?.fatMax ? `at most ${Math.round(limits.fatMax)} g fat` : '',
+      limits?.sodiumMax ? `at most ${Math.round(limits.sodiumMax)} mg sodium (high BP: no pickle, papad, extra salt)` : '',
+    ].filter(Boolean).map((s) => `, ${s}`).join('');
+    return `- day ${s.day + 1} ${s.slot}: about ${kcal} kcal${protein}${carbs}`;
   });
   const typical = MEAL_TYPES.map((slot) => `${slot}: ${(ctx.catalog[slot] || []).slice(0, 12).join(', ') || 'any common dish'}`);
   const location = [userData.city, userData.state].filter(Boolean).join(', ') || ctx.region || 'India';
@@ -165,7 +174,9 @@ function aiComponent(food, role, aiGrams) {
     return { entry, kind: 'count', unitGrams: def, base: count, min: 1, max: Math.max(count + 1, role === 'flatbread' ? 4 : 3), count };
   }
   const [lo, hi] = role === 'rice' ? [0.5, 1.4] : [0.6, 1.6];
-  return { entry, kind: 'grams', base: grams, min: grams * lo, max: grams * hi, grams };
+  // min also from the default serving: the AI chose 225 g rice, and half of that (112 g) was the
+  // floor, so the balancer could not bring it near a normal 100 g portion.
+  return { entry, kind: 'grams', base: grams, min: Math.min(grams, def) * lo, max: grams * hi, grams };
 }
 
 /**
@@ -197,7 +208,7 @@ function buildAiMeal(items, foodsByName, { slot, budget, ctx, blockedIds }) {
   if (plate && comps.some((c) => c !== plate && c.kind !== 'fixed' && c.entry.role !== 'sambar')) {
     return { error: `${plate.entry.food.name} is a full plate, served with other dishes` };
   }
-  if (!G.fitPortions(comps, budget)) return { error: 'portions cannot reach the calorie budget' };
+  if (!G.fitPortions(comps, budget, G.macroLimits(ctx, budget))) return { error: 'portions cannot reach the calorie budget' };
 
   const meal = { ...G.toMeal(comps, ctx), source: AI_SOURCE };
   const guard = checkMeal({ meal, slot, diet: ctx.diet, jain: ctx.jain, avoidTerms: ctx.avoidTerms, location: ctx.location });
@@ -315,6 +326,16 @@ async function fillAiSlots(userData, mealPlan, slots, deps = {}, extraBlocked = 
     for (const id of extraBlocked.get(key) || []) blockedIds.add(id);
     const built = buildAiMeal(items, resolved.foodsByName, { slot: s.slot, budget: budgets.get(key), ctx, blockedIds });
     if (built.error) { result.kept.push({ ...s, reason: built.error }); continue; }
+    // Never trade a DB meal for one further from the user's MEDICAL caps (carbs for diabetes,
+    // sodium for BP): idiyappam + kala chana came in at 106 g carbs against a 62 g cap. Fat and
+    // protein are left to the balancer, or the AI share collapses (11 of 11 → 6 in tests).
+    const current = mealPlan[s.slot][s.day];
+    const budget = budgets.get(key);
+    const aiMiss = G.mealCapMiss(ctx, budget, built.meal, MEDICAL_CAPS);
+    if (current && aiMiss > G.mealCapMiss(ctx, budget, current, MEDICAL_CAPS) + 0.05) {
+      result.kept.push({ ...s, reason: `further from the nutrient limits than the DB meal (${aiMiss.toFixed(2)})` });
+      continue;
+    }
     mealPlan[s.slot][s.day] = built.meal;
     result.replaced.push({ ...s, name: built.meal.name });
   }

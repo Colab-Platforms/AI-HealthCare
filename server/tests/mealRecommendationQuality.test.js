@@ -365,7 +365,7 @@ function mockPlan(overrides = {}) {
   const meal = (name, kcal) => ({ name, description: 'd', portionSize: '1 bowl', ingredients: ['x'], calories: kcal, protein: 20, carbs: 60, fats: 15 });
   const breakfasts = ['Poha with Peanuts', 'Vegetable Upma', 'Besan Chilla with Curd', 'Idli with Sambar', 'Methi Paratha with Curd', 'Moong Dal Chilla', 'Vegetable Dalia'];
   const lunches = ['Roti, Dal and Bhindi Sabzi', 'Rajma Chawal', 'Chole with Roti', 'Kadhi Chawal', 'Palak Paneer with Roti', 'Moong Dal Khichdi with Curd', 'Lauki Chana Dal with Roti'];
-  const dinners = ['Roti with Lauki Sabzi and Dal', 'Dal Palak with Roti', 'Paneer Bhurji with Roti', 'Tinda Sabzi with Roti', 'Vegetable Dalia Khichdi', 'Masoor Dal with Roti', 'Bhindi Masala with Roti'];
+  const dinners = ['Roti, Lauki and Dal', 'Dal Palak with Roti', 'Paneer Bhurji with Roti', 'Tinda Sabzi with Roti', 'Vegetable Dalia Khichdi', 'Masoor Dal with Roti', 'Bhindi Masala with Roti'];
   return {
     dailyCalorieTarget: 2000,
     mealPlan: {

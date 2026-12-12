@@ -23,6 +23,10 @@ const {
 } = require('../config/indianMealSlots');
 
 const MAX_NAME_LENGTH = 60;
+// Simple Indian dish names, at most 5 words (11 Dec, product rule): "Idli Sambar",
+// "Dal, Roti and Bhindi". Portions and sides go in portionSize / description.
+const MAX_NAME_WORDS = 5;
+const nameWords = (name) => String(name || '').split(/[\s,+&]+/).filter(Boolean);
 
 // "Authentic", "Homestyle", "X Style" etc. are menu decoration, never the dish.
 const DECORATION_WORDS = 'style|special|authentic|homestyle|home-style|inspired|delight|fusion|signature';
@@ -135,6 +139,7 @@ function checkMeal({ meal, slot, diet, jain = false, avoidTerms = [], location =
     soft.push('dish name carries menu decoration (Style/Special/Authentic)');
   }
   if (name.length > MAX_NAME_LENGTH) soft.push(`dish name is too long (${name.length} chars)`);
+  else if (nameWords(name).length > MAX_NAME_WORDS) soft.push(`dish name is too long (${nameWords(name).length} words, max ${MAX_NAME_WORDS})`);
 
   const cals = Number(meal.calories);
   if (Number.isFinite(cals) && cals > 0) {
@@ -149,4 +154,6 @@ function checkMeal({ meal, slot, diet, jain = false, avoidTerms = [], location =
   return { ok: hard.length === 0 && soft.length === 0, hard, soft };
 }
 
-module.exports = { checkMeal, sanitizeMealName, locationTokens };
+module.exports = {
+  MAX_NAME_WORDS,
+  nameWords, checkMeal, sanitizeMealName, locationTokens };

@@ -1,4 +1,6 @@
 /**
+ * Also used after a formula change (11 Dec: diabetic protein per kg, carbs 40%).
+ *
  * Default calorie targets (1 Dec): a user who never chose a weight goal now
  * gets the calories to keep their current weight ("maintain", isDefault), so
  * every screen and insight shows one number instead of 2100 / 2000 / 1800 /
@@ -44,7 +46,9 @@ if (ONE && !mongoose.isValidObjectId(ONE)) refuse('--user must be a valid user i
         const next = computeTargets(p);
         if (!next) { counts.incomplete_profile++; continue; }
         if (sameTargets(p.targets, next)) { counts.already_right++; continue; }
-        const line = `${p.user}  ${p.targets?.calories ?? '-'} -> ${next.calories} kcal (${next.goalType}${next.isDefault ? ', default' : ''})`;
+        // Macros too: the 11 Dec diabetic formula change keeps calories and moves protein / carbs.
+        const was = p.targets || {};
+        const line = `${p.user}  ${was.calories ?? '-'} -> ${next.calories} kcal, protein ${was.protein ?? '-'} -> ${next.protein} g, carbs ${was.carbs ?? '-'} -> ${next.carbs} g, fats ${was.fats ?? '-'} -> ${next.fats} g (${next.goalType}${next.isDefault ? ', default' : ''})`;
         if (!APPLY) { counts.would_set++; console.log(`would set  ${line}`); continue; }
         try {
             await write.recalculateTargets(String(p.user));

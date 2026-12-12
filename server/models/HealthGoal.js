@@ -329,35 +329,31 @@ healthGoalSchema.methods.calculateMacros = function () {
   // Diabetics need strictly controlled carbs (130-150g/day max),
   // adequate protein, and moderate healthy fats.
   if (this.isDiabetic) {
-    let proteinPct, carbPct, fatPct;
-
-    switch (this.goalType) {
-      case 'weight_loss':
-        proteinPct = 0.35; // High protein for satiety + muscle preservation
-        carbPct = 0.25;    // Strict carb control for blood sugar
-        fatPct = 0.40;     // Moderate healthy fats
-        break;
-      case 'muscle_gain':
-        proteinPct = 0.35; // High protein for muscle synthesis
-        carbPct = 0.25;    // Controlled carbs
-        fatPct = 0.40;     // Moderate fats
-        break;
-      case 'weight_gain':
-        proteinPct = 0.30; // Good protein for lean mass
-        carbPct = 0.25;    // Controlled carbs (~130g for safety)
-        fatPct = 0.45;     // Healthy fats for caloric surplus
-        break;
-      default: // maintenance, general_health, disease_management
-        proteinPct = 0.30;
-        carbPct = 0.25;
-        fatPct = 0.45;
-        break;
+    // 11 Dec: protein was 30-35% of calories, i.e. 175 g at 2000 kcal for a
+    // 67-year-old woman — about twice what she needs, and unreachable in an
+    // Indian plan. Now per kg like everyone else, on the goal weight when
+    // losing (body weight overstates lean mass at high BMI).
+    // Fat at most 30% of calories, carbs take the rest (ICMR-style split for
+    // Indian diabetics). A fixed carb cap put the remainder into fat instead:
+    // 54% fat at 2446 kcal on staging. Carbs never below 130 g (fat gives way,
+    // down to 20%); the plan generator keeps carbs to good sources and portions.
+    const perKg = { weight_loss: 1.2, muscle_gain: 1.6, weight_gain: 1.2 }[this.goalType] || 1.0;
+    const refWeight = this.goalType === 'weight_loss' && this.targetWeight && this.targetWeight < this.currentWeight
+      ? this.targetWeight
+      : this.currentWeight;
+    const kcal = this.dailyCalorieTarget;
+    const protein = Math.min(Math.round((refWeight || 70) * perKg), Math.round((kcal * 0.30) / 4));
+    let fats = Math.round((kcal * 0.30) / 9);
+    let carbs = Math.round((kcal - protein * 4 - fats * 9) / 4);
+    if (carbs < 130) {
+      carbs = 130;
+      fats = Math.max(Math.round((kcal * 0.20) / 9), Math.round((kcal - protein * 4 - carbs * 4) / 9));
     }
 
     this.macroTargets = {
-      protein: Math.round((this.dailyCalorieTarget * proteinPct) / 4),
-      carbs: Math.round((this.dailyCalorieTarget * carbPct) / 4),
-      fats: Math.round((this.dailyCalorieTarget * fatPct) / 9),
+      protein,
+      carbs,
+      fats,
       // 14g fiber per 1000 kcal — USDA Dietary Guidelines for Americans / WHO
       fiber: Math.round((this.dailyCalorieTarget * 14) / 1000)
     };
@@ -389,7 +385,13 @@ healthGoalSchema.methods.calculateMacros = function () {
   }
 
   let protein = Math.round(this.currentWeight * proteinPerKg);
+  // Fat per kg, kept within 20-30% of calories (11 Dec): a light user on high
+  // calories got 15% fat and 75% carbs (52 kg, 2474 kcal: 42 g fat).
+  const kcalForFat = this.dailyCalorieTarget || 0;
   let fats = Math.round(this.currentWeight * fatPerKg);
+  if (kcalForFat > 0) {
+    fats = Math.min(Math.round((kcalForFat * 0.30) / 9), Math.max(Math.round((kcalForFat * 0.20) / 9), fats));
+  }
 
   // Safety cap for extremely large weights
   const maxProtein = Math.round((this.dailyCalorieTarget * 0.35) / 4);

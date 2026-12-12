@@ -24,7 +24,7 @@ const { nutritionFor } = require('./foodMatcher');
 const { allergensInText } = require('./mealWarnings');
 const { reconcileFoodPreferences, buildAvoidTerms, checkMealForJain, checkMealForAvoids } = require('../../utils/dietConstraints');
 const { checkMealForDiet } = require('../../utils/dietGuard');
-const { checkMeal } = require('../../utils/mealGuard');
+const { checkMeal, MAX_NAME_WORDS } = require('../../utils/mealGuard');
 const { buildSlotBudget, slotCalorieRange, MEAL_TYPES, SLOT_SHARES } = require('../../config/indianMealSlots');
 const { getReferenceDishes } = require('../../config/indianMealCatalog');
 const { canonicalizeStateName, normalizeStateName, deriveRegionFromState } = require('../../config/indiaRegions');
@@ -46,6 +46,9 @@ const DIET_FOOD_TYPES = {
 
 // Records that are ingredients, bases or restaurant variants, not something served as a meal.
 const JUNK_NAME = /\b(powder|premix|paste|stock|sauce|dressing|dip|essence|syrup|batter|dough|masala mix|restaurant|hotel|dhaba|special|style)\b/i;
+// Spice blends stored as dishes (THF-00950 "Garam Masala", classified "vegetable or paneer dish"
+// by an estimate): 155 g of it landed in a dinner on 11 Dec. A name that is only a spice blend.
+const SPICE_BLEND = /^\s*(garam|chaat|chat|sambar|rasam|kitchen king|pav bhaji|chole|biryani|goda|kala) masala\s*$/i;
 const BAD_FLAGS = new Set(['macros_inconsistent', 'out_of_range']);
 // Served by volume/weight; every other unit (piece, slice, cheela, idli…) is counted in whole pieces.
 const MEASURE_UNIT = /\b(bowl|plate|cup|glass|serving|spoon|tablespoon|teaspoon|dish|katori|ladle|g|gram|grams|ml)\b/i;
@@ -188,7 +191,7 @@ function dishReason(food, ctx) {
   if (food.dataQuality?.status === 'rejected') return 'rejected';
   if ((food.dataQuality?.flags || []).some((f) => BAD_FLAGS.has(f))) return 'bad data';
   if (c.cuisine !== 'indian') return 'not Indian home food';
-  if (JUNK_NAME.test(food.name)) return 'not a dish';
+  if (JUNK_NAME.test(food.name) || SPICE_BLEND.test(food.name)) return 'not a dish';
   if (!food.serving?.defaultGrams || !food.nutritionPer100g?.calories) return 'no nutrition';
   if (!ctx.dietTypes.includes(c.dietType)) return 'diet type';
   if ((food.allergens || []).some((a) => ctx.allergens.has(a))) return 'allergen';
@@ -343,7 +346,87 @@ function buildContext(userData, opts = {}) {
     preferRice: ['south', 'east', 'northeast'].includes(region),
   };
   ctx.catalog = catalogComponents(ctx);
+  // Macro goals for the portion balancer. Carbs are a cap only for diabetes;
+  // everyone else is fitted on calories + protein.
+  const goals = userData.nutritionGoals || {};
+  ctx.dailyCalories = Number(goals.dailyCalories) || null;
+  ctx.proteinGoal = Number(goals.protein) || null;
+  ctx.carbGoal = ctx.conditions.diabetes ? Number(goals.carbs) || null : null;
+  ctx.fatGoal = Number(goals.fats) || null;
   return ctx;
+}
+
+// Day limits that are not user goals (11 Dec):
+//   saturated fat under 10% of calories (WHO), for everyone;
+//   sodium at most 2000 mg a day (WHO) for high blood pressure.
+const SAT_FAT_SHARE = 0.10;
+const BP_SODIUM_MG = 2000;
+const LIMIT_SLACK = 1.1; // a meal may run 10% over a cap and still count as inside it
+
+/**
+ * This meal's share of the day's limits, in proportion to its calorie budget (dinner's
+ * budget absorbs the day's remainder, so a fixed slot share would drift). Caps (max) and
+ * the protein floor (min); a missing value means no limit. null when there is nothing to balance.
+ */
+function macroLimits(ctx, budget) {
+  if (!ctx?.dailyCalories || !budget) return null;
+  const share = budget / ctx.dailyCalories;
+  return {
+    carbsMax: ctx.carbGoal ? ctx.carbGoal * share : null,
+    proteinMin: ctx.proteinGoal ? ctx.proteinGoal * share : null,
+    fatMax: ctx.fatGoal ? ctx.fatGoal * share : null,
+    satFatMax: (budget * SAT_FAT_SHARE) / 9,
+    sodiumMax: ctx.conditions?.hypertension ? BP_SODIUM_MG * share : null,
+  };
+}
+
+// meal field / per-100 g field for each capped nutrient
+const CAPS = [
+  ['carbsMax', 'carbs', 'carbs'],
+  ['fatMax', 'fats', 'fats'],
+  ['satFatMax', 'saturatedFat', 'satFat'],
+  ['sodiumMax', 'sodium', 'sodium'],
+];
+
+/** True when the meal is inside every cap (+10%). */
+function withinLimits(ctx, budget, meal) {
+  const limits = macroLimits(ctx, budget);
+  if (!limits) return true;
+  return CAPS.every(([cap, field]) => limits[cap] == null || (Number(meal?.[field]) || 0) <= limits[cap] * LIMIT_SLACK);
+}
+
+/**
+ * A built meal's distance from its limits (same units as the balancer: fractions of each limit).
+ * `only`: the caps to count (default all, plus the protein floor).
+ */
+function mealCapMiss(ctx, budget, meal, only = null) {
+  const limits = macroLimits(ctx, budget);
+  if (!limits || !meal) return 0;
+  let miss = 0;
+  for (const [cap, field] of CAPS) {
+    if (only && !only.includes(cap)) continue;
+    if (limits[cap]) miss += Math.max(0, (Number(meal[field]) || 0) - limits[cap]) / limits[cap];
+  }
+  if (!only && limits.proteinMin) miss += Math.max(0, limits.proteinMin - (Number(meal.protein) || 0)) / limits.proteinMin;
+  return miss;
+}
+
+/** Carbs only (kept for callers that only care about diabetes). */
+function withinCarbCap(ctx, budget, meal) {
+  const limits = macroLimits(ctx, budget);
+  if (!limits?.carbsMax) return true;
+  return (Number(meal?.carbs) || 0) <= limits.carbsMax * LIMIT_SLACK;
+}
+
+// The protein side added to lunch / dinner: never a sweet or fruit raita (sugar), and for
+// high blood pressure only unsalted curd (staging records: plain dahi 46 mg sodium / 100 g,
+// salted raitas 110-275 mg; raitas pushed 5 of 7 days past 2000 mg).
+const SWEET_CURD = /\b(sweet|fruit|mango|banana|pineapple|grapes?|apple|boondi|meetha|shrikhand)\b/i;
+const BP_CURD_SODIUM_MG = 60;
+function isProteinCurd(food, ctx) {
+  if (SWEET_CURD.test(food.name)) return false;
+  if (ctx.conditions?.hypertension) return (Number(food.nutritionPer100g?.sodium) || 0) <= BP_CURD_SODIUM_MG;
+  return true;
 }
 
 /** Per-slot pools of { food, roles, score }. */
@@ -374,6 +457,7 @@ function buildPools(foods, ctx) {
     bySlot.dalOrSabzi = [...(bySlot.dal || []), ...(bySlot.sabzi || [])];
     bySlot.carb = [...(bySlot.flatbread || []), ...(bySlot.rice || [])];
     bySlot.side = [...(bySlot.salad || []), ...(bySlot.curd || [])];
+    bySlot.proteinCurd = (bySlot.curd || []).filter((e) => isProteinCurd(e.food, ctx));
     pools[slot] = bySlot;
   }
   return pools;
@@ -387,10 +471,16 @@ const kcalPerGram = (food) => (food.nutritionPer100g.calories || 0) / 100;
 function makeComponent(entry, kind) {
   const { food, role } = entry;
   const def = food.serving.defaultGrams;
+  // Curd / raita: ~27-30% of its calories are protein (IFCT records), little fat, and it
+  // is eaten with lunch and dinner daily. Adjustable (80-250 g) so the balancer can grow
+  // it when a meal is short of protein; `side` keeps it out of the meal's name.
+  if (role === 'curd') {
+    const base = Math.round(Math.min(Math.max(def, 80), 150));
+    return { entry, kind: 'grams', side: true, base, min: 80, max: 250, grams: base };
+  }
   if (kind === 'fixed') {
     let grams = def;
     if (role === 'chutney') grams = Math.min(def, 30);
-    if (role === 'curd') grams = Math.min(Math.max(def, 80), 150);
     if (role === 'salad') grams = Math.min(def, 150);
     return { entry, kind, grams: Math.round(grams) };
   }
@@ -419,8 +509,111 @@ function applyScale(components, s) {
   }
 }
 
-/** Fit portions to the budget. Returns false when no realistic portion gets close enough. */
-function fitPortions(components, budget) {
+// ─── macro balance ──────────────────────────────────────────────────────────
+// The calorie fit scales every component by one factor, so a big rice / roti /
+// idli portion grows with the dal. Staging, 11 Dec (diabetic user, 200 g carb
+// goal): days at 240-296 g carbs, 14 of 21 meals over their share, while every
+// day hit its calories. The balancer moves calories from the most carb-dense
+// adjustable component to the most protein-dense one, one step at a time,
+// inside each component's realistic min/max, keeping the calorie budget.
+// Nutrition comes from the food records (nutritionPer100g), never estimated.
+
+const BALANCE_MAX_STEPS = 40;
+const BALANCE_KCAL_SLACK = 0.02; // a balancing step keeps the meal within 2% of its budget
+const per100 = (c, key) => (Number(c.entry.food.nutritionPer100g?.[key]) || 0) / 100;
+
+function mealMacros(components) {
+  const sum = { carbs: 0, protein: 0, fats: 0, satFat: 0, sodium: 0 };
+  for (const c of components) {
+    const g = componentGrams(c);
+    for (const k of Object.keys(sum)) sum[k] += g * per100(c, k);
+  }
+  return sum;
+}
+
+/**
+ * How far the meal is from its limits, as a sum of fractions of each limit
+ * (0 = inside all; 0.2 = e.g. 20% over one cap). Fractions, so grams of carbs
+ * and milligrams of sodium weigh the same.
+ */
+function macroMiss(components, limits) {
+  const m = mealMacros(components);
+  let miss = 0;
+  for (const [cap, , key] of CAPS) {
+    if (limits[cap]) miss += Math.max(0, m[key] - limits[cap]) / limits[cap];
+  }
+  if (limits.proteinMin) miss += Math.max(0, limits.proteinMin - m.protein) / limits.proteinMin;
+  return miss;
+}
+
+const canShrink = (c) => (c.kind === 'count' ? c.count > c.min : c.kind === 'grams' && c.grams > c.min);
+const canGrow = (c) => (c.kind === 'count' ? c.count < c.max : c.kind === 'grams' && c.grams < c.max);
+
+function shrinkOneStep(c) {
+  if (c.kind === 'count') c.count -= 1;
+  else c.grams = Math.max(c.min, Math.round((c.grams - Math.max(10, c.base * 0.1)) / 5) * 5);
+}
+
+/** Refill the calorie gap, growing `first` before the others (grams components only). */
+function refill(components, budget, skip, first) {
+  const growers = components.filter((c) => c !== skip && c.kind === 'grams' && canGrow(c));
+  growers.sort((a, b) => (a === first ? -1 : b === first ? 1 : 0));
+  for (const c of growers) {
+    const gap = budget - totalKcal(components);
+    if (gap <= 0) break;
+    const want = c.grams + gap / kcalPerGram(c.entry.food);
+    c.grams = Math.round(Math.min(c.max, want) / 5) * 5;
+  }
+}
+
+const snapshot = (components) => components.map((c) => (c.kind === 'count' ? c.count : c.grams));
+const restore = (components, snap) => components.forEach((c, i) => {
+  if (c.kind === 'count') c.count = snap[i];
+  else c.grams = snap[i];
+});
+
+/**
+ * Greedy: each step tries shrinking every component one step and refilling the calories
+ * with each possible component first, and keeps the move that lowers the miss most while
+ * the meal stays within 2% of its calories (or no further off than before). Stops when the
+ * meal is inside its limits or no move helps. A meal has at most ~6 components, so a step
+ * is ~36 tries. Mutates the components.
+ */
+function balanceMacros(components, budget, limits) {
+  if (!limits) return;
+  for (let step = 0; step < BALANCE_MAX_STEPS; step++) {
+    const miss = macroMiss(components, limits);
+    if (miss <= 0) return;
+    const start = snapshot(components);
+    const gapBefore = Math.abs(totalKcal(components) - budget);
+    const kcalOk = () => Math.abs(totalKcal(components) - budget) <= Math.max(gapBefore, budget * BALANCE_KCAL_SLACK);
+    let best = null;
+    for (const down of components.filter(canShrink)) {
+      for (const first of [null, ...components.filter((c) => c !== down && c.kind === 'grams' && canGrow(c))]) {
+        restore(components, start);
+        shrinkOneStep(down);
+        refill(components, budget, down, first);
+        if (!kcalOk()) continue;
+        const after = macroMiss(components, limits);
+        if (after < miss - 1e-9 && (!best || after < best.miss)) best = { miss: after, snap: snapshot(components) };
+      }
+    }
+    restore(components, best ? best.snap : start);
+    if (!best) return;
+  }
+}
+
+/**
+ * Fit portions to the budget, then (with `limits`) balance carbs / protein inside it.
+ * Returns false when no realistic portion gets close enough to the calories.
+ */
+function fitPortions(components, budget, limits = null) {
+  const ok = fitCalories(components, budget);
+  if (ok && limits) balanceMacros(components, budget, limits);
+  return ok;
+}
+
+function fitCalories(components, budget) {
   let bestS = 1;
   let bestGap = Infinity;
   for (let s = 0.3; s <= 2.5; s += 0.05) {
@@ -498,6 +691,38 @@ function benefitsLine(n, ctx) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+// Meal names: at most MAX_NAME_WORDS words (11 Dec). Longest acceptable of: the full name,
+// the main dishes only, the biggest main dish, that dish without its "with ..." part.
+const wordsOf = (s) => String(s).split(/[\s,+&]+/).filter(Boolean);
+// Named after the DISH (dal, sabzi, egg curry), not the starch: "Boiled Rice" and "Chapati"
+// came out as meal names when the biggest component (rice) was picked (11 Dec).
+const STARCH_ROLES = new Set(['rice', 'flatbread']);
+function mainCandidates(mains) {
+  const byKcal = (list) => [...list].sort((a, b) => (b.nutrition.calories || 0) - (a.nutrition.calories || 0));
+  const dishes = byKcal(mains.filter((p) => !STARCH_ROLES.has(p.c.entry.role)));
+  const starch = byKcal(mains.filter((p) => STARCH_ROLES.has(p.c.entry.role)))[0];
+  const nameOf = (p) => displayName(p.food.name);
+  const bare = (s) => s.split(/\s+with\s+/i)[0];
+  const out = [];
+  if (dishes.length) {
+    const top = nameOf(dishes[0]);
+    if (starch) {
+      out.push(`${joinNames(dishes.map(nameOf))} with ${nameOf(starch)}`);
+      out.push(`${top} with ${nameOf(starch)}`, `${bare(top)} with ${nameOf(starch)}`);
+    }
+    out.push(joinNames(dishes.map(nameOf)), top, bare(top));
+  } else if (starch) {
+    out.push(nameOf(starch));
+  }
+  return out;
+}
+function shortMealName(candidates) {
+  const ok = candidates.find((c) => c && wordsOf(c).length <= MAX_NAME_WORDS);
+  if (ok) return ok;
+  const last = candidates.filter(Boolean).pop() || '';
+  return last.split(/\s+/).slice(0, MAX_NAME_WORDS).join(' ');
+}
+
 /** Turn fitted components into the stored meal object (mealOptionSchema + items/source). */
 function toMeal(components, ctx) {
   const parts = components.map((c) => {
@@ -510,13 +735,16 @@ function toMeal(components, ctx) {
       portion: portionText(c.entry.food, grams, c.kind === 'count' ? c.count : null),
     };
   });
-  const mains = parts.filter((p) => p.c.kind !== 'fixed' || p.c.entry.role === 'sambar');
+  const mains = parts.filter((p) => (p.c.kind !== 'fixed' && !p.c.side) || p.c.entry.role === 'sambar');
   const sides = parts.filter((p) => !mains.includes(p));
   const mainName = joinNames(mains.map((p) => displayName(p.food.name)));
-  // "Masala Dosa with Sambar and Chutney" already has a "with": add sides with "+" rather than a second one.
-  const glue = /\bwith\b/i.test(mainName) ? ' + ' : ' with ';
-  let name = sides.length ? `${mainName}${glue}${joinNames(sides.map((p) => displayName(p.food.name)))}` : mainName;
-  if (name.length > 60 && sides.length) name = mainName;
+  // Dish first ("Egg Curry with Boiled Rice"), sides only if the name stays within 5 words.
+  const dishFirst = mainCandidates(mains);
+  const head = dishFirst[0] || mainName;
+  const withSides = sides.length
+    ? `${head}${/\bwith\b/i.test(head) ? ' + ' : ' with '}${joinNames(sides.map((p) => displayName(p.food.name)))}`
+    : null;
+  const name = shortMealName([withSides, ...dishFirst, mainName]);
 
   // "2 Chapati", "3 Rava Idli" for counted items; "1 bowl moong dal tadka" for measured ones.
   const label = (p) => (p.c.kind === 'count'
@@ -573,12 +801,16 @@ function drawCombo(slot, shape, pools, rng, ctx, blocked) {
     return comps;
   }
 
-  for (const raw of TEMPLATES[shape]) {
+  // With a protein goal, lunch and dinner also get a raita when nothing else on the
+  // plate is curd (the lean protein side the balancer can grow).
+  const roles = ctx.proteinGoal ? [...TEMPLATES[shape], '?proteinCurd'] : TEMPLATES[shape];
+  for (const raw of roles) {
     const optional = raw.startsWith('?');
     let role = optional ? raw.slice(1) : raw;
     if (role === 'carb') role = rng() < (ctx.preferRice ? 0.7 : 0.25) ? 'rice' : 'flatbread';
     const pool = p[role] || [];
     const isDish = ['dal', 'sabzi', 'dalOrSabzi', 'oneDish', 'nonveg'].includes(role);
+    if (role === 'proteinCurd' && comps.some((c) => c.entry.role === 'curd')) continue;
     const taken = new Set(comps.map((c) => c.entry.family));
     const entry = pick(pool, rng, isDish ? (e) => blocked(e) || taken.has(e.family) : null);
     if (!entry) {
@@ -598,11 +830,30 @@ function comboScore(meal, comps, budget, slot, ctx) {
   const proteinGap = proteinTarget ? (proteinTarget - (meal.protein || 0)) / proteinTarget : 0;
   const proteinFit = proteinTarget ? -Math.min(2, proteinGap > 0 ? proteinGap * 1.5 : -proteinGap * 0.5) * 3 : 0;
   const calFit = -Math.abs(meal.calories - budget) / budget * 10;
-  return food + proteinFit + calFit;
+  // Diabetes: a combo still over its carb share after balancing loses to one that fits
+  // (a 650 g masala dosa plate cannot shrink its starch; dal + roti can).
+  // Caps (carbs for diabetes, fat, saturated fat, sodium for BP): a combo still over after
+  // balancing loses to one that fits.
+  const limits = macroLimits(ctx, budget);
+  let capFit = 0;
+  for (const [cap, field] of CAPS) {
+    if (!limits?.[cap]) continue;
+    capFit -= Math.min(2, Math.max(0, (Number(meal[field]) || 0) - limits[cap]) / limits[cap]) * 6;
+  }
+  return food + proteinFit + calFit + capFit;
 }
 
 /** Best valid meal for the first shape that can produce one (later shapes are fallbacks), or null. */
 function bestMeal(slot, shapes, budget, pools, rng, ctx, blocked, extraCheck) {
+  // First only combos inside every cap (+10%) after balancing: a 650 g masala dosa plate
+  // (98 g carbs vs an 80 g cap) won on score alone. Nothing fits → the usual search below.
+  if (macroLimits(ctx, budget)) {
+    const strict = (meal, comps) => withinLimits(ctx, budget, meal) && (!extraCheck || extraCheck(meal, comps));
+    for (const shape of [...new Set(shapes)]) {
+      const best = bestMealForShape(slot, shape, budget, pools, rng, ctx, blocked, strict);
+      if (best) return best;
+    }
+  }
   for (const shape of [...new Set(shapes)]) {
     const best = bestMealForShape(slot, shape, budget, pools, rng, ctx, blocked, extraCheck);
     if (best) return best;
@@ -614,7 +865,7 @@ function bestMealForShape(slot, shape, budget, pools, rng, ctx, blocked, extraCh
   let best = null;
   for (let i = 0; i < COMBO_TRIES; i++) {
     const comps = drawCombo(slot, shape, pools, rng, ctx, blocked);
-    if (!comps || !fitPortions(comps, budget)) continue;
+    if (!comps || !fitPortions(comps, budget, macroLimits(ctx, budget))) continue;
     const meal = toMeal(comps, ctx);
     if (extraCheck && !extraCheck(meal, comps)) continue;
     const guard = checkMeal({ meal, slot, diet: ctx.diet, jain: ctx.jain, avoidTerms: ctx.avoidTerms, location: ctx.location });
@@ -820,9 +1071,15 @@ module.exports = {
   excludeReason,
   dishReason,
   rolesOf,
+  isProteinCurd,
   familyOf,
   isCountUnit,
   fitPortions,
+  macroLimits,
+  withinCarbCap,
+  withinLimits,
+  mealCapMiss,
+  mealMacros,
   toMeal,
   buildContext,
   portionText,
