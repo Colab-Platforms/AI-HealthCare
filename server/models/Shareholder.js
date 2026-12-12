@@ -14,6 +14,27 @@ const shareholderSchema = new mongoose.Schema({
     name: { type: String, trim: true, maxlength: 120 },
     emailHashes: { type: [String], index: true },
     phoneHashes: { type: [String], index: true },
+
+    // Set when an app user claims this shareholder's offer (Take+ 90 days).
+    // One shareholder -> one user, one user -> one shareholder (index below).
+    takePlus: {
+        userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        claimedAt: Date,
+        via: { type: String, enum: ['signup', 'phone_verify', 'script'] },
+        // applied = Take+ running / given; pending = user was on a paid plan or a
+        // Shopify offer at claim time -> the lifecycle cron starts it when that ends.
+        status: { type: String, enum: ['applied', 'pending'] },
+        days: Number,
+        appliedAt: Date,
+        grantedUntil: Date,
+    },
 }, { timestamps: true });
+
+shareholderSchema.index({ 'takePlus.status': 1 }, { sparse: true });
+
+shareholderSchema.index(
+    { 'takePlus.userId': 1 },
+    { unique: true, partialFilterExpression: { 'takePlus.userId': { $type: 'objectId' } } },
+);
 
 module.exports = mongoose.model('Shareholder', shareholderSchema);

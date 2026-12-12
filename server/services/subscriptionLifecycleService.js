@@ -63,6 +63,7 @@ const runTrialEndingReminderCron = async () => {
       $or: [
         { 'subscription.plan': 'free_trial' },
         { 'subscription.grantSource': 'shopify_offer' },
+        { 'subscription.grantSource': 'shareholder_offer' },
       ],
       'subscription.status': 'active',
       'subscription.currentPeriodEnd': { $gte: now, $lte: reminderWindowEnd },
@@ -70,7 +71,7 @@ const runTrialEndingReminderCron = async () => {
     }).select('name email subscription');
 
     for (const user of endingSoon) {
-      const isOffer = user.subscription.grantSource === 'shopify_offer';
+      const isOffer = ['shopify_offer', 'shareholder_offer'].includes(user.subscription.grantSource);
       const endsOn = new Date(user.subscription.currentPeriodEnd).toLocaleDateString('en-IN');
       try {
         await emailService.sendEmail({
@@ -112,6 +113,17 @@ const runSubscriptionLifecycleCron = async () => {
       if (applied) console.log(`[Subscription Lifecycle] Shopify offer trials started after paid plan: ${applied}`);
     } catch (offerErr) {
       console.error('[Subscription Lifecycle] Shopify pending offers failed:', offerErr.message);
+    }
+
+    // Shareholder offers waiting for a paid plan / Shopify offer to end: start the
+    // 90 days before the downgrade below. After the Shopify step on purpose, so a
+    // Shopify offer that just started is seen and the shareholder days keep waiting.
+    try {
+      const { applyPending } = require('./shareholderOfferService');
+      const applied = await applyPending(now);
+      if (applied) console.log(`[Subscription Lifecycle] Shareholder offers started after previous plan: ${applied}`);
+    } catch (offerErr) {
+      console.error('[Subscription Lifecycle] Shareholder pending offers failed:', offerErr.message);
     }
 
     // Paid plan, period end has passed, and the gateway never marked it renewed/cancelled.

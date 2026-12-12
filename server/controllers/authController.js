@@ -15,6 +15,7 @@ const RefreshToken = require('../models/RefreshToken');
 const { upsertToken, deactivateToken } = require('../services/fcmTokenService');
 const WaitlistUserEmail = require('../models/WaitlistUserEmail');
 const shopifyOfferService = require('../services/shopifyOfferService');
+const shareholderOfferService = require('../services/shareholderOfferService');
 const { deriveRegionFromState, canonicalizeStateName } = require('../config/indiaRegions');
 const PersonalizedDietPlan = require('../models/PersonalizedDietPlan');
 const NotificationPreference = require('../models/NotificationPreference');
@@ -645,6 +646,8 @@ exports.verifyPhone = async (req, res) => {
 
     // Claim Shopify orders placed with this number (offer trusts verified
     // identifiers only). Never throws.
+    // Shareholder first: if they are one, the Shopify offer then skips them. Never throws.
+    if (phoneNewlyVerified) await shareholderOfferService.applyOnSignup(user, 'phone_verify');
     if (phoneNewlyVerified) await shopifyOfferService.applyOnSignup(user);
 
     res.json({
@@ -956,6 +959,8 @@ exports.register = async (req, res) => {
       markWaitlistConverted(waitlistEntry);
       // Bought from the Shopify store with this email? 30-day trial instead of 14.
       // Never throws; updates `user` in memory so the response shows the new end date.
+      // Shareholder first: if they are one, the Shopify offer then skips them.
+      await shareholderOfferService.applyOnSignup(user);
       await shopifyOfferService.applyOnSignup(user);
 
       // Default notification preferences (all reminder types on, schema
@@ -1401,6 +1406,7 @@ exports.googleAuth = async (req, res) => {
         subscription,
       });
       markWaitlistConverted(waitlistEntry);
+      await shareholderOfferService.applyOnSignup(user); // shareholder -> Take+ 90 days (never throws; before Shopify)
       await shopifyOfferService.applyOnSignup(user); // Shopify buyer -> 30-day trial (never throws)
     } else if (!user.googleId) {
       // Existing password-based account with the same email — link it instead of creating a duplicate
@@ -1587,6 +1593,7 @@ exports.appleAuth = async (req, res) => {
         subscription,
       });
       markWaitlistConverted(waitlistEntry);
+      await shareholderOfferService.applyOnSignup(user); // shareholder -> Take+ 90 days (never throws; before Shopify)
       await shopifyOfferService.applyOnSignup(user); // Shopify buyer -> 30-day trial (never throws)
     } else if (!user.appleId) {
       // Existing password-based account with the same email — link it instead of creating a duplicate

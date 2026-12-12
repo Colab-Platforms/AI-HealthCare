@@ -115,13 +115,19 @@ exports.getRevenueSummary = async (req, res) => {
 
         // Paid share % = paid (Take+) users ÷ all app users × 100. Staff accounts are not counted.
         const customers = { role: { $nin: ['admin', 'takeadmin', 'superadmin'] } };
-        const [paidUsers, totalUsers] = await Promise.all([
+        const [paidUsers, totalUsers, shopifyOfferUsers, shareholderOfferUsers] = await Promise.all([
             User.countDocuments({ ...customers, 'subscription.plan': { $nin: ['free', 'free_trial'] }, 'subscription.grantSource': null }),
             User.countDocuments(customers),
+            // Free Take+ right now, by offer (filter the list with ?grantSource=...).
+            User.countDocuments({ ...customers, 'subscription.grantSource': 'shopify_offer', 'subscription.status': 'active' }),
+            User.countDocuments({ ...customers, 'subscription.grantSource': 'shareholder_offer', 'subscription.status': 'active' }),
         ]);
         const paidSharePct = totalUsers > 0 ? Math.round((paidUsers / totalUsers) * 1000) / 10 : 0;
 
-        res.json({ success: true, totalRevenue, byPlan: summary, paidUsers, totalUsers, paidSharePct });
+        res.json({
+            success: true, totalRevenue, byPlan: summary, paidUsers, totalUsers, paidSharePct,
+            offerUsers: { shopify_offer: shopifyOfferUsers, shareholder_offer: shareholderOfferUsers },
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

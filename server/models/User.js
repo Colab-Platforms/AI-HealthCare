@@ -208,7 +208,8 @@ const userSchema = new mongoose.Schema({
     // Set while the current plan was given for free rather than paid for:
     // 'shopify_offer' = 30 days of take_plus from the Shopify store offer
     // (shopifyOfferService). Cleared by every successful payment and on downgrade.
-    grantSource: { type: String, enum: ['shopify_offer'] },
+    // 'shareholder_offer' = 90 days of take_plus for a listed shareholder (shareholderOfferService).
+    grantSource: { type: String, enum: ['shopify_offer', 'shareholder_offer'] },
   },
   healthMetrics: {
     bmi: Number,

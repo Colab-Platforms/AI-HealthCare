@@ -3,8 +3,21 @@ const mongoose = require('mongoose');
 const ShareholderMail = require('../models/ShareholderMail');
 const { verifyUnsubscribe, escapeHtml } = require('../utils/shareholderMail');
 const { apiLimiter } = require('../middleware/rateLimit');
+const { protect } = require('../middleware/auth');
+const shareholderOfferService = require('../services/shareholderOfferService');
 
 const router = express.Router();
+
+// GET /api/shareholders/me (login) — is this user a shareholder member, and is
+// their Take+ running or waiting for the current plan to end? For the app banner.
+router.get('/me', protect, apiLimiter, async (req, res) => {
+    try {
+        res.json({ success: true, data: await shareholderOfferService.getStatusForUser(req.user._id) });
+    } catch (err) {
+        console.error('[Shareholders] status error:', err.message);
+        res.status(500).json({ success: false, message: 'Something went wrong. Please try again.' });
+    }
+});
 
 // Public (no login): reached from the link in the shareholder email.
 //

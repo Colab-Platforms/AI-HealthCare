@@ -41,7 +41,7 @@ if (!process.env.RENDER && !process.env.VERCEL && !process.env.RAILWAY_ENVIRONME
 }
 
 const { unsubscribeUrl, maskEmail, classifySendError } = require('../utils/shareholderMail');
-const { renderShareholderAnnouncement } = require('../templates/shareholderAnnouncement');
+const { renderShareholderAnnouncement, missingContent } = require('../templates/shareholderAnnouncement');
 
 const MAX_ATTEMPTS = 3;
 const FROM_NAME = 'Take Limited';
@@ -153,6 +153,11 @@ const buildMessage = (mail, from, apiBase) => {
     }
 
     const target = Math.min(limit, available);
+    const missing = missingContent();
+    if (missing.length) {
+        console.log(`\n⚠️  Email content not final: ${missing.join(', ')} (templates/shareholderAnnouncement.js).`);
+        if (!dryRun) { console.error('Refusing to send real mails until it is filled in. --test-to still works.'); return; }
+    }
     if (dryRun) {
         console.log(`\nDRY RUN — would send ${target} mail(s) at ~${rate}/sec (~${Math.ceil(target / rate / 60)} min). Nothing sent.`);
         return;
@@ -181,7 +186,7 @@ const buildMessage = (mail, from, apiBase) => {
             const mail = await ShareholderMail.findOneAndUpdate(
                 claimable,
                 { $set: { status: 'sending', claimedAt: new Date() }, $inc: { attempts: 1 } },
-                { new: true },
+                { new: true, sort: { _id: 1 } }, // sheet order: first rows go first
             ).lean();
             if (!mail) { claimed--; return; }
 

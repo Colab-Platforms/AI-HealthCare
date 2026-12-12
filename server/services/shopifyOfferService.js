@@ -44,6 +44,7 @@ const User = require('../models/User');
 const ShopifyPurchase = require('../models/ShopifyPurchase');
 const ProcessedWebhook = require('../models/ProcessedWebhook');
 const shopifyAdmin = require('./shopifyAdminService');
+const { isShareholderMember } = require('./shareholderOfferService');
 const { isEntitled, FREE_PLAN_KEY } = require('../middleware/subscriptionAccess');
 const {
     getOfferConfig, parseOrderNumberInput, normalizeOrderName, normalizeEmail, normalizePhone,
@@ -422,6 +423,13 @@ const releaseClaim = (purchaseId, userId) => ShopifyPurchase.updateOne(
  * fails, the claim is released.
  */
 const claimAndGrant = async (purchase, user, via, now = new Date()) => {
+    // Shareholders get their own offer instead of this one (shareholderOfferService).
+    // Checked before anything is claimed, so the order stays unclaimed. Every caller
+    // already handles OfferError: redeem shows it, signup logs it, webhook skips.
+    if (await isShareholderMember(user._id)) {
+        throw new OfferError(409, 'SHAREHOLDER_OFFER_ACTIVE', 'Your shareholder offer is active, so this store offer doesn’t apply to your account.');
+    }
+
     const units = offerUnits(purchase.lineItems, purchase.refundLines);
     const days = units * getOfferConfig().days;
     if (!days) throw new OfferError(422, 'NOT_ELIGIBLE', INELIGIBLE_MESSAGES.product_not_in_offer);
@@ -774,6 +782,6 @@ module.exports = {
     applyOnSignup,
     handleWebhook,
     // exposed for tests
-    _internal: { hasActivePaidPlan, identityMatches, decideOffer, offerFields, onOfferGrant },
+    _internal: { hasActivePaidPlan, identityMatches, decideOffer, offerFields, onOfferGrant, claimAndGrant },
     GRANT_SOURCE,
 };
