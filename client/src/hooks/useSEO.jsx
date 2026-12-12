@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Helmet } from "react-helmet-async";
 import seoConfig, { getPageSeo } from "../utils/seoConfig";
-import { buildStructuredData } from "../seo/structuredData";
+import { buildStructuredData, buildFaqPage } from "../seo/structuredData";
 import { getSiteUrl } from "../seo/siteUrl";
 
 /**
@@ -47,6 +47,7 @@ export function SEO({ pageName, overrides = {} }) {
 
   const canonical = seo.canonical || null;
   const structuredData = buildStructuredData(siteUrl);
+  if (pageName === "home") structuredData.push(buildFaqPage(siteUrl));
 
   return (
     <Helmet>

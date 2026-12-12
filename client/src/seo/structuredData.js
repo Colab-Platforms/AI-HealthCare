@@ -1,4 +1,5 @@
 import { getSiteUrl } from "./siteUrl.js";
+import { HOME_FAQS } from "./homeFaqs.js";
 
 const APP_STORE_URL = "https://apps.apple.com/in/app/take-health/id6809424667";
 const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.takehealth.app";
@@ -62,4 +63,20 @@ export function buildStructuredData(siteUrl = getSiteUrl()) {
   };
 
   return [organization, website, mobileApplication, webApplication];
+}
+
+// FAQPage schema for the homepage FAQ section. Same text as the visible answers.
+export function buildFaqPage(siteUrl = getSiteUrl()) {
+  const origin = siteUrl.replace(/\/+$/, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "@id": `${origin}/#faq`,
+    url: `${origin}/`,
+    mainEntity: HOME_FAQS.map(({ q, a }) => ({
+      "@type": "Question",
+      name: q,
+      acceptedAnswer: { "@type": "Answer", text: a },
+    })),
+  };
 }

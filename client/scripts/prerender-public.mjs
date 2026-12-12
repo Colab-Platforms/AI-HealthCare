@@ -9,7 +9,8 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { getSiteUrl } from "../src/seo/siteUrl.js";
-import { buildStructuredData } from "../src/seo/structuredData.js";
+import { buildStructuredData, buildFaqPage } from "../src/seo/structuredData.js";
+import { HOME_FAQS } from "../src/seo/homeFaqs.js";
 import { isSpaPath, normalizePath, pageByPath } from "../src/seo/matchPath.js";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -79,8 +80,10 @@ ${navHtml()}
 </main>`;
 }
 
-function jsonLdTags() {
-  return buildStructuredData(siteUrl)
+function jsonLdTags(page) {
+  const nodes = buildStructuredData(siteUrl);
+  if (page?.path === "/") nodes.push(buildFaqPage(siteUrl));
+  return nodes
     .map(
       (node) =>
         `<script type="application/ld+json" data-rh="true">${JSON.stringify(node).replace(/</g, "\\u003c")}</script>`,
@@ -114,7 +117,7 @@ function headTags(page) {
 <meta data-rh="true" name="twitter:title" content="${esc(page.title)}" />
 <meta data-rh="true" name="twitter:description" content="${esc(page.description)}" />
 <meta data-rh="true" name="twitter:image" content="${esc(image)}" />
-${jsonLdTags()}`;
+${jsonLdTags(page)}`;
 }
 
 function stripManagedHead(html) {
@@ -252,7 +255,17 @@ function verify() {
   assert(!home.includes("hero-bg.png"), "home must not preload the unused hero");
   assert(!home.includes("Hero-Section-mobileview.png"), "home must not preload the unused mobile hero");
   assert(!home.includes("/landing/slide1.webp"), "home must not preload slide1");
-  assert((home.match(/application\/ld\+json/g) || []).length === 4, "home JSON-LD count");
+  assert((home.match(/application\/ld\+json/g) || []).length === 5, "home JSON-LD count");
+  const faqNode = [...home.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+    .map((match) => JSON.parse(match[1]))
+    .find((node) => node["@type"] === "FAQPage");
+  assert(faqNode, "home FAQPage schema");
+  assert(faqNode.mainEntity.length === HOME_FAQS.length, "FAQPage question count matches the FAQ section");
+  assert(
+    faqNode.mainEntity.every((item, i) => item.name === HOME_FAQS[i].q && item.acceptedAnswer.text === HOME_FAQS[i].a),
+    "FAQPage text matches the FAQ section",
+  );
+  assert(!readDist("about/index.html").includes('"FAQPage"'), "FAQPage only on the homepage");
 
   const notFound = readDist("404.html");
   assert(notFound.includes("<h1>Page not found</h1>"), "404 h1");
