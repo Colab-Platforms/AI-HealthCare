@@ -83,7 +83,8 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   // Preserve where they were headed (e.g. a "Cancel Deletion" email link to
   // /privacy-settings) so Login can send them back here instead of always
   // dropping them on /dashboard after signing in.
-  if (!user) return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+  // if (!user) return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+  if (!user) return <Navigate to="/" replace />;
 
   // Check onboarding for regular users
   const hasSeenOnboarding =
@@ -107,7 +108,8 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
         return <Navigate to="/dashboard" replace />;
     }
     // If we're already on target path but still failing, let's allow it if it's 'user'
-    if (user.role !== "user") return <Navigate to="/login" replace />;
+    // if (user.role !== "user") return <Navigate to="/login" replace />;
+    if (user.role !== "user") return <Navigate to="/" replace />;
   }
 
   return children;
@@ -123,7 +125,8 @@ const AdminRoute = ({ children }) => {
   if (!isAdmin()) {
     if (location.pathname !== "/dashboard")
       return <Navigate to="/dashboard" replace />;
-    return <Navigate to="/login" replace />;
+    // return <Navigate to="/login" replace />;
+    return <Navigate to="/" replace />;
   }
 
   return children;

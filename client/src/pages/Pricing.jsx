@@ -25,7 +25,7 @@ const Pricing = () => {
 
         <PricingSection
           ctaLabel="Get Started"
-          onSelectPlan={() => navigate("/register")}
+          onSelectPlan={() => navigate("/") /* was navigate("/register") */}
         />
       </div>
 

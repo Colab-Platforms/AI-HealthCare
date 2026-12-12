@@ -67,8 +67,8 @@ const MinimalHeader = () => {
 
                     {profileDropdownOpen && (
                       <div className="absolute right-0 mt-4 w-56 bg-white rounded-[1.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.1)] border border-gray-100 py-3 animate-slide-up">
-                        <Link to="/login" className="block px-6 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors font-bold">Sign In</Link>
-                        <Link to="/register" className="block px-6 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors font-bold">Get Started</Link>
+                        <Link to="/" /* to="/login" */ className="block px-6 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors font-bold">Sign In</Link>
+                        <Link to="/" /* to="/register" */ className="block px-6 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors font-bold">Get Started</Link>
                       </div>
                     )}
                   </div>
@@ -100,10 +100,10 @@ const MinimalHeader = () => {
                   FAQ
                 </a>
                 <div className="flex flex-col gap-2 pt-4 border-t border-gray-200">
-                  <Link to="/login" className="text-sm text-gray-700 hover:text-gray-900 py-2 font-medium">
+                  <Link to="/" /* to="/login" */ className="text-sm text-gray-700 hover:text-gray-900 py-2 font-medium">
                     Sign In
                   </Link>
-                  <Link to="/register" className="text-sm text-gray-700 hover:text-gray-900 py-2 font-medium">
+                  <Link to="/" /* to="/register" */ className="text-sm text-gray-700 hover:text-gray-900 py-2 font-medium">
                     Get Started
                   </Link>
                 </div>

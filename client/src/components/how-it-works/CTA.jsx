@@ -56,7 +56,7 @@ const CTA = () => {
           {...fadeUp}
           transition={{ ...fadeUp.transition, delay: 0.3 }}
         >
-          <Link to="/register">
+          <Link to="/" /* to="/register" */>
             <button className="px-6 py-2 mt-5 bg-landing-primary text-white uppercase font-landing-accent rounded-md hover:bg-landing-primary-hover transition">
               GET STARTED
             </button>
