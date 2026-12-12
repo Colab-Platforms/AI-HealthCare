@@ -98,20 +98,20 @@ const NavbarOld = ({ forceSolid = false }) => {
             </div>
           </a>
           <Link
-            to="/login"
+            to="/" /* to="/login" */
             className={`${brandTextClass} uppercase font-landing-accent cursor-pointer transition whitespace-nowrap ${
               isScrolled ? "text-xs" : "text-sm"
             }`}
           >
             Log in
           </Link>
-          <Link to="/register">
+          <Link to="/" /* to="/register" */>
             <button className={ctaButtonClass}>SIGN UP</button>
           </Link>
         </div>
 
         <div className="lg:hidden flex items-center gap-2 sm:gap-3">
-          <Link to="/register" onClick={() => setIsMenuOpen(false)}>
+          <Link to="/" /* to="/register" */ onClick={() => setIsMenuOpen(false)}>
             <button className="px-4 py-1.5 sm:px-6 sm:py-2.5 bg-landing-primary text-white font-landing-accent font-black uppercase text-[10px] sm:text-xs tracking-wider rounded-full hover:bg-landing-primary-hover transition shadow-[0_10px_20px_rgba(62,118,97,0.1)] active:scale-95 whitespace-nowrap">
               Sign Up
             </button>

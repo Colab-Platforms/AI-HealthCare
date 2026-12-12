@@ -104,12 +104,12 @@
         gtag("js", new Date());
         gtag("config", "G-DB37B478X6");
 
-        // Google Ads (Delayed)
-        var gtagAdsScript = document.createElement("script");
-        gtagAdsScript.src =
-          "https://www.googletagmanager.com/gtag/js?id=AW-18108900048";
-        gtagAdsScript.async = true;
-        document.body.appendChild(gtagAdsScript);
+        // Google Ads: one gtag.js serves both IDs, so it is not loaded a second time.
+        // var gtagAdsScript = document.createElement("script");
+        // gtagAdsScript.src =
+        //   "https://www.googletagmanager.com/gtag/js?id=AW-18108900048";
+        // gtagAdsScript.async = true;
+        // document.body.appendChild(gtagAdsScript);
         gtag("config", "AW-18108900048");
 
         // Facebook Pixel (Delayed)

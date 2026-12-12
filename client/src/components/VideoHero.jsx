@@ -62,7 +62,7 @@ const VideoHero = () => {
 
           {/* CTA Button */}
           <Link
-            to="/register"
+            to="/" /* to="/register" */
             className="inline-flex items-center gap-2 px-8 py-4 bg-cyan-500 text-white rounded-full font-medium hover:bg-cyan-400 transition-all group shadow-lg"
           >
             Start Tracking

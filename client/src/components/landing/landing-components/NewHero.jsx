@@ -15,7 +15,7 @@ const NewHero = () => {
       backgroundAccent:
         "radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0) 40%), radial-gradient(circle at 80% 25%, rgba(118, 179, 157, 0.18), rgba(118, 179, 157, 0) 34%)",
       buttonText: "know your health",
-      buttonLink: "/register",
+      buttonLink: "/", // was "/register"
     },
     {
       id: 2,
@@ -27,7 +27,7 @@ const NewHero = () => {
       backgroundAccent:
         "radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0) 40%), radial-gradient(circle at 80% 25%, rgba(118, 179, 157, 0.18), rgba(118, 179, 157, 0) 34%)",
       buttonText: "start tracking",
-      buttonLink: "/register",
+      buttonLink: "/", // was "/register"
     },
     {
       id: 3,
@@ -39,7 +39,7 @@ const NewHero = () => {
       backgroundAccent:
         "radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0) 40%), radial-gradient(circle at 80% 25%, rgba(118, 179, 157, 0.18), rgba(118, 179, 157, 0) 34%)",
       buttonText: "Start My Transformation",
-      buttonLink: "/register",
+      buttonLink: "/", // was "/register"
     },
     {
       id: 4,
@@ -51,7 +51,7 @@ const NewHero = () => {
       backgroundAccent:
         "radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0) 40%), radial-gradient(circle at 80% 25%, rgba(118, 179, 157, 0.18), rgba(118, 179, 157, 0) 34%)",
       buttonText: "Get Started",
-      buttonLink: "/register",
+      buttonLink: "/", // was "/register"
     },
   ];
 

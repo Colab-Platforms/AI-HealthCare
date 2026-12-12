@@ -119,7 +119,7 @@ export default function MobileBottomNav() {
   const handleLogout = () => {
     logout();
     toast.success('Logged out successfully');
-    navigate('/login');
+    navigate("/") /* was navigate("/login") */;
     setShowMoreMenu(false);
   };
 

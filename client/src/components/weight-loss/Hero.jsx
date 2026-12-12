@@ -29,7 +29,7 @@ const Hero = () => {
                   </span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Start Your Transformation
@@ -61,7 +61,7 @@ const Hero = () => {
                   <span className="font-medium md:block">You Just Follow.</span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Start Your Transformation
@@ -90,7 +90,7 @@ const Hero = () => {
                   </span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Start Your Transformation
@@ -122,7 +122,7 @@ const Hero = () => {
                   <span className="font-medium block">for Better Results</span>
                 </h1>
                 <Link
-                  to={"/register"}
+                  to="/" /* to="/register" */
                   className="bg-white rounded-full text-landing-text md:px-10 md:py-4 px-5 py-2 inline-block font-semibold"
                 >
                   Start Your Transformation

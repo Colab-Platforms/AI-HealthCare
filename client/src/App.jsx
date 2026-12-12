@@ -144,9 +144,13 @@ export default function App() {
           <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/waitlist/join" element={<WaitlistJoin />} />
           <Route path="/waitlist/thank-you" element={<WaitlistThankYou />} />
-          {/* Patient login page removed: /login now shows the admin sign-in. */}
-          <Route path="/login" element={user ? getLoginRedirect() : <Navigate to="/admin-login" replace />} />
-          <Route path="/register" element={<Navigate to="/waitlist" replace />} />
+          {/* Website is info-only (sign-up/login happen in the app). /login and
+              /register go to the homepage; staff sign in at /admin-login.
+              Vercel also 308-redirects both paths to / (vercel.json). */}
+          {/* <Route path="/login" element={user ? getLoginRedirect() : <Navigate to="/admin-login" replace />} /> */}
+          {/* <Route path="/register" element={<Navigate to="/waitlist" replace />} /> */}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/register" element={<Navigate to="/" replace />} />
           {/* <Route path="/register" element={<Register />} /> */}
           <Route path="/how-it-works" element={<HowItWorks />} />
           <Route path="/release-notes" element={<ReleaseNotes />} />

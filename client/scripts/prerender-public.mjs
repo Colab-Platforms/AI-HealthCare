@@ -300,7 +300,22 @@ function verify() {
   for (const pattern of catalog.spa.patterns) {
     assert(destinations.has(pattern.source), `missing SPA rewrite ${pattern.source}`);
   }
-  assert((vercel.redirects || []).some((rule) => rule.source === "/register" && rule.destination === "/waitlist"), "register redirect");
+  for (const source of ["/register", "/login"]) {
+    assert(
+      (vercel.redirects || []).some((rule) => rule.source === source && rule.destination === "/" && rule.permanent === true),
+      `${source} must permanently redirect to the homepage`,
+    );
+  }
+  assert(!destinations.has("/login"), "/login must not be an SPA rewrite");
+  const lastRewrite = rewrites[rewrites.length - 1];
+  assert(
+    lastRewrite && lastRewrite.source === "/(.*)" && lastRewrite.destination === "/api/not-found",
+    "unknown URLs must end at the /api/not-found 404 function",
+  );
+  assert(
+    rewrites.filter((rule) => rule.source === "/(.*)").length === 1,
+    "only one catch-all rewrite allowed",
+  );
 
   const og = fs.readFileSync(path.join(distDir, "og-home.jpg"));
   assert(og[0] === 0xff && og[1] === 0xd8, "og-home.jpg is not a JPEG");
